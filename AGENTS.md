@@ -1,7 +1,7 @@
-# CLAUDE.md
+# AGENTS.md
 
-Guidance for Claude Code when working in this repository. Global single-developer
-policy applies (`~/.claude/CLAUDE.md`): work on `main`, dirty worktree is normal,
+Guidance for coding agents when working in this repository. Global single-developer
+policy applies (`~/.claude/AGENTS.md`): work on `main`, dirty worktree is normal,
 commits are checkpoints.
 
 ## What this is
