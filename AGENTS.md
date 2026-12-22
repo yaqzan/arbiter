@@ -26,8 +26,7 @@ into tracked code. Settings: `arbiter/config.py` (env `ARBITER_*`, then legacy
 my real library and rankings read only; every write (and rating itself) needs a
 request from `100.64.0.0/10`. See [`access.md`](.claude/docs/access.md).
 
-Live at https://curator.yaqzan.dev, mid-rename: see
-[`ops.md`](.claude/docs/ops.md) for the live service and the pending cutover.
+Live at https://arbiter.yaqzan.dev: see [`ops.md`](.claude/docs/ops.md).
 
 ## Commands
 
@@ -153,5 +152,5 @@ Full detail: [`data-sources.md`](.claude/docs/data-sources.md).
   URL or key; the owner's run on another machine. Fails soft, cached 60s. Local
   addresses are `127.0.0.1`, never `localhost`.
 
-Ops (live service, tunnel, watchdog, cutover checklist) →
-[`ops.md`](.claude/docs/ops.md) · kanban → vault `Engineering Wiki/Projects/Curator/`.
+Ops (live service, tunnel, watchdog, catching up the library) →
+[`ops.md`](.claude/docs/ops.md) · kanban → vault `Engineering Wiki/Projects/Arbiter/`.
