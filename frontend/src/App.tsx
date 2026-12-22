@@ -27,6 +27,10 @@ export interface ContestContext {
 /** Pages that keep their place when you switch contest. The rest go to the Wall. */
 const PER_CONTEST = ['/rank', '/history', '/library']
 
+/** Ranking across every contest, where no single one is selected. */
+export const isFunnel = (pathname: string, params: URLSearchParams) =>
+  pathname === '/rank' && (params.get('type') ?? 'all') === 'all'
+
 export default function App() {
   const [types, setTypes] = useState<MediaTypeInfo[]>([])
   const [arrivals, setArrivals] = useState<Item[]>([])
@@ -84,7 +88,7 @@ export default function App() {
   const ownerOnly = (element: ReactElement) =>
     canEdit ? element : <Navigate to={home} replace />
   const contestPage = PER_CONTEST.includes(pathname) ? pathname : '/'
-  const contestShown = pathname === '/' || PER_CONTEST.includes(pathname)
+  const contestShown = pathname === '/' || (PER_CONTEST.includes(pathname) && !isFunnel(pathname, params))
 
   return (
     <div className="app">
@@ -102,6 +106,12 @@ export default function App() {
               aria-current={contestShown && type.key === active.key ? 'true' : undefined}
             >
               {type.label}
+              {type.stats.contested_confident > 0 && (
+                <span className="misfiled-count" title={`${type.stats.contested_confident} look misfiled`}>
+                  {type.stats.contested_confident}
+                  <span className="sr-only"> look misfiled</span>
+                </span>
+              )}
             </Link>
           ))}
         </nav>
@@ -115,7 +125,7 @@ export default function App() {
                   New <span className="count">{arrivals.length}</span>
                 </NavLink>
               )}
-              <NavLink className="button" to={`/rank?type=${active.key}`}>Rank</NavLink>
+              <NavLink className="button" to="/rank?type=all">Rank</NavLink>
             </>
           )}
           <MoreMenu type={active.key} canEdit={canEdit} />

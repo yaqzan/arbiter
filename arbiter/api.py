@@ -388,20 +388,32 @@ def create_app():
 
         Returns fewer than `size` (or none) when the contest does not have enough
         titles — the page says so rather than pretending.
+
+        `type=all` is the funnel: it picks the contest, staying with `current` unless
+        `leave=1` (time to move on) or `skip=1` (the owner asked). The answer's own `type` says which contest the six are from.
         """
-        media_type = media_types.get(request.args.get('type')).key
+        if request.args.get('type') == 'all':
+            media_type = ranking.next_contest(request.args.get('current'),
+                                              leave=request.args.get('leave') == '1',
+                                              skip=request.args.get('skip') == '1')
+            if media_type is None:
+                return jsonify({'type': None, 'items': [], 'size': 0, 'pool': 0, 'total': 0})
+        else:
+            media_type = media_types.get(request.args.get('type')).key
         size = int(request.args.get('size') or DEFAULT_SET_SIZE)
         if size not in ALLOWED_SET_SIZES:
             size = DEFAULT_SET_SIZE
 
-        pool, priority = ranking.audit_pool(media_type)
+        pool, priority = ranking.audit_pool(media_type, size=size)
         if len(pool) < 2:
             total = db.one('SELECT COUNT(*) c FROM items WHERE media_type = ? '
                            'AND archived = 0', (media_type,))['c']
             return jsonify({'type': media_type, 'items': [], 'size': size,
                             'pool': len(pool), 'total': int(total)})
 
-        chosen = scorer.select_set(pool, size=min(size, len(pool)), priority=priority)
+        chosen = scorer.select_set(pool, size=min(size, len(pool)), priority=priority,
+                                    anchor_from=[(c['elo_rounds'] or 0) < scorer.AUDIT_ROUNDS_TARGET
+                                                 for c in pool])
         ids = [c['id'] for c in chosen]
         marks = ','.join('?' * len(ids))
         rows = db.query(f'SELECT * FROM items WHERE id IN ({marks})', ids)

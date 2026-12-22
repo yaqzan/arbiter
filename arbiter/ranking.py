@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import collections
 import json
+import math
 import time
 from pathlib import Path
 
@@ -401,14 +402,31 @@ def purge_item(item_id, apply=False):
 # contradict it again.
 SPOT_CHECK_RATE = 0.12
 
+# How much less a title is wanted for each round it already has. Simulated on the
+# real library (230 films, 6 runs): after 40 rounds 84% of films had been ranked at
+# least once, against 61% with every under-covered title equal, and the scores came
+# out just as accurate. Steeper steps leave a longer tail short of the target.
+ROUND_DISCOUNT = 0.1
 
-def audit_pool(media_type, rng=None):
+# A contested title that has had its rounds comes after every title still short of
+# them. Ahead of them (0.75), it held up the last stragglers: 219 rounds to cover
+# the films instead of 182, one title served 40 times, and no better scores.
+CONTESTED_PRIORITY = 0.25
+
+# Rounds of six it really takes to cover a contest, over the ideal of no title ever
+# being served more than it needs. Simulated: 1.2 for films, 1.4 for TV and anime.
+ROUND_OVERHEAD = 1.3
+
+
+def audit_pool(media_type, rng=None, size=6):
     """Candidates for the next round, plus a priority flag per candidate.
 
-    Priority order: contested titles -> under-covered titles -> a
+    Priority order: under-covered titles, fewest rounds first (`ROUND_DISCOUNT`) ->
+    contested titles that have had their rounds (`CONTESTED_PRIORITY`) -> a
     `SPOT_CHECK_RATE` trickle of the rest, drawn from those sitting closest to a
     tier boundary. A title that has been looked at and sits comfortably mid-tier
-    drops out; serving it again buys nothing.
+    drops out; serving it again buys nothing. The trickle grows when it has to, so a
+    small contest still fills a round of `size`.
 
     **Pool membership alone does NOT steer selection — the priority flag is
     load-bearing (don't drop it).** On a thin corpus sigma cannot discriminate:
@@ -426,20 +444,22 @@ def audit_pool(media_type, rng=None):
     if not rows:
         return [], []
 
-    wanted, spare = [], []
+    wanted, spare, priority = [], [], []
     for row in rows:
         score, sigma, tier = row['elo_score'], row['elo_sigma'], row['tier']
-        if scorer.is_contested(score, sigma, tier, gate=scorer.CONTESTED_GATE):
+        rounds = row['elo_rounds'] or 0
+        contested = scorer.is_contested(score, sigma, tier, gate=scorer.CONTESTED_GATE)
+        if contested or rounds < scorer.AUDIT_ROUNDS_TARGET:
             wanted.append(row)
-        elif (row['elo_rounds'] or 0) < scorer.AUDIT_ROUNDS_TARGET:
-            wanted.append(row)
+            priority.append(1.0 - ROUND_DISCOUNT * rounds
+                            if rounds < scorer.AUDIT_ROUNDS_TARGET else CONTESTED_PRIORITY)
         else:
             spare.append(row)
 
     # The trickle: the spare titles sitting nearest a tier line, since those are
     # the ones a further round could still move.
     if spare:
-        take = max(1, int(round(len(rows) * SPOT_CHECK_RATE)))
+        take = max(1, int(round(len(rows) * SPOT_CHECK_RATE)), size - len(wanted))
         spare.sort(key=lambda r: (scorer.boundary_margin(r['elo_score'], r['tier'])
                                   if r['tier'] else 1e9))
         wanted_ids = {r['id'] for r in wanted}
@@ -448,8 +468,32 @@ def audit_pool(media_type, rng=None):
         trickle = []
 
     pool = wanted + trickle
-    priority = [1.0] * len(wanted) + [0.0] * len(trickle)
-    return pool, priority
+    return pool, priority + [0.0] * len(trickle)
+
+
+def next_contest(current=None, leave=False, skip=False):
+    """Which contest the every-contest funnel should serve from, or None when done.
+
+    Stays with `current` while it still needs rounds, unless `leave`: switching what
+    is being judged every round is tiring. Otherwise the contest furthest from its
+    coverage target goes next. `skip` is the owner asking for another one: that goes
+    through them in order, since "least covered" would bounce between the same two.
+
+    Ends at coverage, not when nothing is contested. A contested title is waiting for
+    a tier decision, and more rounds don't make that: in a full simulated run, holding
+    out for zero contested served one film 159 times and never finished.
+    """
+    open_ones = {s['media_type']: s for s in map(stats, (t.key for t in media_types.ORDERED))
+                 if s['total'] >= 2 and s['rounds_to_go']}
+    if current in open_ones and (not (leave or skip) or len(open_ones) == 1):
+        return current
+    if skip and current and open_ones:
+        order = [t.key for t in media_types.ORDERED]
+        start = order.index(current) + 1 if current in order else 0
+        return next(k for k in order[start:] + order[:start] if k in open_ones)
+    open_ones.pop(current, None)
+    return min(open_ones, key=lambda k: open_ones[k]['audit_done'] / open_ones[k]['total'],
+               default=None)
 
 
 def stats(media_type):
@@ -457,6 +501,9 @@ def stats(media_type):
 
     * `covered` — titles with at least `AUDIT_ROUNDS_TARGET` rounds. This is
       COVERAGE ("has it been looked at properly"), not a claim about precision.
+      `compared`, `audit_done` (rounds each title has had, capped at the target, all
+      added up) and `rounds_to_go` are the same signal in smaller steps, so a bar
+      can move every round.
     * `settled` — the posterior sits a full sigma clear of the nearest tier
       boundary. **Secondary signal only; it must never drive a progress bar** —
       it is not reachable for every title, so the bar crawls toward a low ceiling
@@ -470,11 +517,16 @@ def stats(media_type):
         'SELECT tier, elo_score, elo_sigma, elo_rounds FROM items '
         'WHERE media_type = ? AND archived = 0', (media_type,))
     total = len(rows)
-    covered = settled = contested = confident = untiered = 0
+    covered = settled = contested = confident = untiered = compared = audit_done = 0
+    most_needed = 0
     for r in rows:
         if not r['tier']:
             untiered += 1
-        if (r['elo_rounds'] or 0) >= scorer.AUDIT_ROUNDS_TARGET:
+        had = r['elo_rounds'] or 0
+        compared += had > 0
+        audit_done += min(had, scorer.AUDIT_ROUNDS_TARGET)
+        most_needed = max(most_needed, scorer.AUDIT_ROUNDS_TARGET - had)
+        if had >= scorer.AUDIT_ROUNDS_TARGET:
             covered += 1
         if scorer.is_settled(r['elo_score'], r['elo_sigma'], r['tier']):
             settled += 1
@@ -491,6 +543,11 @@ def stats(media_type):
         'total': total,
         'untiered': untiered,
         'rounds': int(rounds),
+        'compared': compared,
+        'audit_done': audit_done,
+        # Never fewer than the neediest single title still has to sit through.
+        'rounds_to_go': max(most_needed, math.ceil(
+            (total * scorer.AUDIT_ROUNDS_TARGET - audit_done) / 6 * ROUND_OVERHEAD)),
         'covered': covered,
         'covered_pct': round(100.0 * covered / total, 1) if total else 0.0,
         'settled': settled,

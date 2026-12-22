@@ -273,10 +273,14 @@ function PlaceOne({ id, contest, onPlaced, onSkip, onDetails }: {
               <>
                 <div>
                   <span className="foot-label">
-                    {item.tier ? 'Filed as' : 'File it as'} {tier}, {tier && TIER_LABELS[tier]}
+                    {tier === item.tier ? 'Filed as' : 'File it as'} {tier}, {tier && TIER_LABELS[tier]}
                   </span>
-                  {item.tier && reads !== item.tier && chosen === null && (
-                    <span className="soft">You filed it as a {item.tier}. This spot reads as a {reads}.</span>
+                  {/* One answer cannot outweigh the tier, so the title would not land here. */}
+                  {reads !== tier && (
+                    <span className="foot-warn">
+                      This spot is among your {reads}s. Filed as a {tier}, it stays with your {tier}s.
+                      File it as a {reads} to put it here.
+                    </span>
                   )}
                 </div>
                 <TierPicker value={tier} onChange={(next) => { if (next) setChosen(next) }} />

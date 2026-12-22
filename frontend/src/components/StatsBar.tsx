@@ -11,11 +11,11 @@ import { plural } from '../format'
  *   every title, so a settled bar crawls toward a low ceiling and never fills. A
  *   title sitting on a tier line genuinely IS borderline.
  */
-export default function StatsBar({ stats }: { stats: ContestStats }) {
+export default function StatsBar({ name, stats }: { name: string; stats: ContestStats }) {
   return (
-    <dl className="stats-bar">
+    <dl className="stats-bar" aria-label={name}>
       <div className="stat-covered">
-        <dt>Ranked at least {stats.audit_rounds_target} times</dt>
+        <dt>{name} ranked at least {stats.audit_rounds_target} times</dt>
         <dd>{stats.covered} of {stats.total}</dd>
         <span className="gauge"><span style={{ width: `${stats.covered_pct}%` }} /></span>
       </div>

@@ -96,6 +96,10 @@ input[type='checkbox'] { width: 20px; height: 20px; accent-color: var(--act); ma
 .contests a[aria-current] {
   font-weight: 700; text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: 7px;
 }
+.misfiled-count {
+  position: relative; display: inline-block; margin-left: 6px; padding: 3px 6px; background: var(--act); color: #fff;
+  font-size: 13px; line-height: 1; font-weight: 800; font-variant-numeric: tabular-nums;
+}
 .tools { display: flex; align-items: center; gap: 10px; margin-left: auto; }
 .count { font-variant-numeric: tabular-nums; color: var(--link); font-weight: 800; }
 .active .count { color: inherit; }
@@ -192,6 +196,10 @@ input[type='checkbox'] { width: 20px; height: 20px; accent-color: var(--act); ma
 .new-go .button { background: #fff; border-color: #fff; color: #1527b0; min-height: 52px; padding-inline: 26px; }
 .new-go .button:hover { background: #dfe3ff; }
 
+.prompt {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 32px;
+  margin: 0 40px; padding: 18px 0; border-bottom: 1px solid var(--rule);
+}
 .misfiled { margin: 0 40px; padding: 12px 0; border-bottom: 1px solid var(--rule); }
 .misfiled li { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 24px; padding: 6px 0; }
 .misfiled-title { display: flex; align-items: center; gap: 14px; min-width: 0; }
@@ -297,11 +305,15 @@ button.row-title:hover { color: var(--link); }
   min-height: 78px; margin-top: 12px; padding: 14px 0; background: var(--ground); border-top: 2px solid var(--ink);
 }
 .ladder-foot > .button { margin-left: auto; min-width: 140px; }
+.ladder-foot > div:first-child { flex: 1 1 240px; }
+.foot-warn { display: block; max-width: 46ch; color: var(--link); font-weight: 600; }
 .ladder-foot .note { flex-basis: 100%; margin: 0; }
 .foot-label { display: block; font-weight: 700; font-size: 18px; }
 
 /* ── ranking a set ───────────────────────────────────────────────────────── */
-.rank-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px 32px; margin-bottom: 24px; }
+.rank-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px 32px; margin-bottom: 16px; }
+.progress { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 24px; margin-bottom: 24px; }
+.progress .gauge { flex-basis: 100%; }
 .rank-tools { display: flex; flex-wrap: wrap; gap: 10px; }
 .seg { display: flex; }
 .seg button { width: 44px; height: 44px; border: 1.5px solid var(--soft); margin-left: -1.5px; text-align: center; font-weight: 600; }
@@ -390,7 +402,8 @@ button.row-title:hover { color: var(--link); }
   .new-shelf { margin: 0; padding: 22px 16px; }
   .new-go p { display: none; }
   .new-go .button { width: 100%; }
-  .misfiled, .wall > .note { margin-inline: 16px; }
+  .prompt, .misfiled, .wall > .note { margin-inline: 16px; }
+  .prompt .button { width: 100%; }
   .misfiled-actions { width: 100%; }
   .misfiled-actions .button { flex: 1; }
   .wall-note { padding-inline: 16px; }

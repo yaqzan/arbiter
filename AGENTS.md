@@ -115,6 +115,9 @@ Full detail: [`ranking-scoring-design.md`](.claude/docs/ranking-scoring-design.m
 - **Placing one new title stores only its neighbours** (`ranking.place_item`,
   `rank_sets.placed_id`), never a full round: the ladder's order came from the
   scores, so storing it would feed the fit its own output.
+- **Rank is a funnel across contests** (`ranking.next_contest`): least covered first,
+  5 rounds each, ends at coverage and not at zero contested. Rounds are recorded under
+  `set.type`, never the tab.
 - **Submission is an event consequence, never a `useEffect`** — a synchronous
   `submitLock` ref (StrictMode-safe) guards `commit()`; an effect-driven version
   double-recorded every round.

@@ -103,14 +103,16 @@ Neighbours only carries about 0.41, so it errs towards less certain.
 
 A title that already has comparisons is refused, which is also what stops a double
 submit. The tier is saved in the same transaction; a filed tier stays unless you
-change it, and the page says when the spot reads differently. An arrival is a
+change it, and then the title stays among that tier rather than landing in the spot
+(0 of 62 tried did), so the page says so and offers the spot's tier. An arrival is a
 watched, never-compared title added more than a day after the library's first one.
 
 ## The Wall is the leaderboard and the review queue
 
 Shelves are filed tiers; the number on a poster is its place in the whole contest by
 score, so a 4 that outscores a 5 shows it. Never-compared titles are unnumbered
-spines (posters when the whole contest is uncompared). Only confidently contested
+spines. Until a third of a contest has been compared nothing is numbered and
+everything stays a poster, or the first placement would make a tier 3 title "1". Only confidently contested
 titles are flagged; the close calls sit behind a link because they are mostly noise.
 "Keep" lasts for the visit: a stored dismissal would hide a real finding forever.
 
@@ -136,7 +138,8 @@ queue a human looks at, so recall beats precision.
 ## Three progress signals — don't collapse them
 
 - **`covered`** — at least `AUDIT_ROUNDS_TARGET` (4) rounds. Coverage, not a claim
-  about precision.
+  about precision. `compared`, `audit_done` and `rounds_to_go` are the same signal in
+  smaller steps; `audit_done` drives the bar on Rank.
 - **`contested` / `contested_confident`** — score has left the filed tier. The
   audit's actual finding and the stopping signal.
 - **`settled`** — a full sigma clear of the nearest boundary. **Never drive a
@@ -159,6 +162,35 @@ taken as a probability.
 can't discriminate (0 rounds vs 3 rounds differ by ~1 ELO of posterior width), so
 ranking by sigma alone let already-audited titles take ~43% of slots meant to be a
 12% trickle.
+
+Priority falls by `ROUND_DISCOUNT` (0.1) per round had, so the least-ranked titles
+come first. Simulated on the real library: after 40 rounds of films 84% had been
+ranked at least once, against 61% with all under-covered titles equal, at the same
+accuracy (Spearman 0.750 and 0.739, within noise). Steps of 0.2 and 0.25 left more
+titles short of four rounds at the end. Contested titles that have had their rounds
+come after those still short (0.25): ahead of them (0.75), covering the films took 219
+rounds instead of 182 and served one title 40 times, for no better scores.
+
+## The funnel: Rank serves every contest until all are covered
+
+`/rank?type=all` (the header's Rank button). `ranking.next_contest` picks the contest
+furthest from its coverage target, the page stays there for 5 rounds, then moves on.
+"Next contest" goes through them in order instead: least covered bounced between two.
+Every set is built around a title still short of its rounds (`select_set`'s
+`anchor_from`); without that, 9-16 rounds per full run had none in them.
+The six always come from one contest and are recorded under `set.type`, never the
+tab. A single contest is still `/rank?type=<key>`.
+
+**It ends at coverage, not at zero contested.** A contested title needs a tier
+decision; waiting for none left served one film 159 times and never finished.
+`rounds_to_go` is the ideal count times `ROUND_OVERHEAD` (1.3, simulated).
+
+**Undo names its round.** The funnel can only undo rounds saved this sitting, because
+"the latest" would depend on which contest is on screen. On a single contest it is
+that contest's own last round.
+
+**A failed load clears the table.** The six on it may already be saved, and leaving
+them there let the same round be recorded twice.
 
 ## An import fills blanks; it never overwrites a judgement
 

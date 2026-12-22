@@ -1,14 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { PointerEvent as ReactPointerEvent } from 'react'
-import { Link } from 'react-router-dom'
+import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react'
+import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { api } from '../api'
+import { isFunnel } from '../App'
 import type { ContestContext } from '../App'
 import { usePointerDrag } from '../dnd'
-import type { Item, RankSet } from '../types'
+import type { Item, MediaTypeInfo, RankSet } from '../types'
+import { plural } from '../format'
 import Poster from '../components/Poster'
 import StatsBar from '../components/StatsBar'
 
 const SET_SIZES = [4, 6, 9]
+/** Rounds the funnel spends in one contest before moving to the next. */
+const BLOCK = 5
 const SIZE_KEY = 'arbiter.setSize'
 const LEGACY_SIZE_KEY = 'curator.setSize'
 
@@ -59,9 +63,23 @@ export function applyDrop(tiers: number[][], itemId: number, target: DropTarget)
  * order, which is the fast path once you have read the set. Dragging places at a
  * *chosen* position — including back into an order you have already started —
  * which is what you want when the sixth title turns out to belong second.
+ *
+ * **`set.type`, never the tab, is the contest being judged.** With `type=all` this is
+ * a funnel: the server picks the contest that needs rounds most, stays for `BLOCK`
+ * rounds, then moves on, until every title has had enough.
  */
 export default function RankPage({ ctx }: { ctx: ContestContext }) {
+  const [params] = useSearchParams()
+  const funnel = isFunnel(useLocation().pathname, params)
+  const mode = funnel ? 'all' : ctx.active.key
+
   const [set, setSet] = useState<RankSet | null>(null)
+  /** Rounds saved this sitting, newest last: what Undo steps back through. */
+  const [saved, setSaved] = useState<{ type: string; setId: number }[]>([])
+  /** The funnel's current contest and how many rounds it has had in this block. */
+  const block = useRef<{ type: string | null; done: number }>({ type: null, done: 0 })
+  // Only the newest request may land, or a slow answer replaces the set after it.
+  const asked = useRef(0)
   const [tiers, setTiers] = useState<number[][]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -79,31 +97,54 @@ export default function RankPage({ ctx }: { ctx: ContestContext }) {
   // finished ranking is still in state and the next set has not arrived.
   const submitLock = useRef(false)
 
-  const loadSet = useCallback(async (nextSize = size) => {
+  // Read at call time: a save that finishes after you switch contest must load the
+  // next six for where you are now, not for where you were.
+  const now = useRef({ mode, size })
+  now.current = { mode, size }
+
+  const loadSet = useCallback(async (skipContest = false) => {
+    const request = ++asked.current
+    const { mode, size } = now.current
     setLoading(true)
     setError(null)
     try {
-      const data = await api.rankSet(ctx.active.key, nextSize)
+      const { type, done } = block.current
+      const move = skipContest ? 'skip' : done >= BLOCK ? 'leave' : undefined
+      const data = mode === 'all'
+        ? await api.rankSet(mode, size, type, move)
+        : await api.rankSet(mode, size)
+      if (request !== asked.current) return
+      if (move || data.type !== type) block.current = { type: data.type, done: 0 }
       setSet(data)
       setTiers([])
       setTieNext(false)
       groupOpen.current = false
     } catch (err) {
-      setError(String(err))
+      if (request === asked.current) {
+        // Clear the table: the six still on it may be a round that has just been
+        // saved, and placing them again would record it twice.
+        setSet(null)
+        setTiers([])
+        setError(String(err))
+      }
     } finally {
-      setLoading(false)
-      submitLock.current = false
+      if (request === asked.current) {
+        setLoading(false)
+        submitLock.current = false
+      }
     }
-  }, [ctx.active.key, size])
+  }, [])
 
-  useEffect(() => { void loadSet() }, [loadSet])
+  useEffect(() => { void loadSet() }, [loadSet, mode, size])
 
   const placed = tiers.flat()
   const remaining = (set?.items ?? []).filter((item) => !placed.includes(item.id))
 
-  const submit = useCallback(async (finalTiers: number[][]) => {
+  const submit = useCallback(async (finalTiers: number[][], type: string) => {
     try {
-      await api.submitRanking(ctx.active.key, finalTiers)
+      const { set_id: setId } = await api.submitRanking(type, finalTiers)
+      setSaved((rounds) => [...rounds, { type, setId }])
+      block.current.done += 1
       setFlash('Round saved')
       window.setTimeout(() => setFlash(null), 1800)
       await ctx.refresh()
@@ -123,9 +164,9 @@ export default function RankPage({ ctx }: { ctx: ContestContext }) {
    */
   const commit = useCallback((next: number[][], current: RankSet) => {
     if (submitLock.current) return
-    if (next.flat().length !== current.items.length) return
+    if (!current.type || next.flat().length !== current.items.length) return
     submitLock.current = true
-    void submit(next)
+    void submit(next, current.type)
   }, [submit])
 
   /**
@@ -249,40 +290,69 @@ export default function RankPage({ ctx }: { ctx: ContestContext }) {
     })
   }, [])
 
+  // In the funnel only this sitting's rounds can be undone: "the latest" would
+  // otherwise depend on which contest happens to be on screen.
+  const lastSaved = (funnel ? saved : saved.filter((round) => round.type === mode)).slice(-1)[0]
+  const canUndo = !!lastSaved || !funnel
   const undoRound = useCallback(async () => {
+    if (submitLock.current || !canUndo) return
+    submitLock.current = true          // released by loadSet, or below
     try {
-      await api.undoRound(ctx.active.key)
-      setFlash('Last round undone')
+      if (lastSaved) {
+        await api.undoRound(lastSaved.type, lastSaved.setId)
+        setSaved((rounds) => rounds.filter((round) => round !== lastSaved))
+        if (block.current.type === lastSaved.type && block.current.done) block.current.done -= 1
+      } else await api.undoRound(ctx.active.key)
+      const undone = lastSaved?.type ?? ctx.active.key
+      setFlash(`${ctx.types.find((type) => type.key === undone)?.label} round undone`)
       window.setTimeout(() => setFlash(null), 1800)
       await ctx.refresh()
       await loadSet()
     } catch (err) {
       setError(String(err))
+      submitLock.current = false
     }
-  }, [ctx, loadSet])
+  }, [ctx, loadSet, lastSaved, canUndo])
+
+  /** New titles, or with `leave` a different contest. Never while a round is saving. */
+  const skip = useCallback((contest = false) => {
+    if (!submitLock.current) void loadSet(contest)
+  }, [loadSet])
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.target instanceof HTMLInputElement) return
+      if (event.target instanceof HTMLInputElement || event.repeat) return
       if (event.key === 'Backspace') { event.preventDefault(); takeBack() }
-      else if (event.key === 's' || event.key === 'S') { void loadSet() }
+      else if (event.key === 's' || event.key === 'S') { skip() }
       else if (event.key === 'z' || event.key === 'Z') { void undoRound() }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [takeBack, loadSet, undoRound])
+  }, [takeBack, skip, undoRound])
 
   const changeSize = (next: number) => {
     setSize(next)
-    localStorage.setItem(SIZE_KEY, String(next))
-    void loadSet(next)
+    localStorage.setItem(SIZE_KEY, String(next))     // the new size reloads the set
   }
 
-  if (loading && !set) return <div className="boot">Loading…</div>
+  if (!set) {
+    if (loading || !error) return <div className="boot">Loading…</div>
+    return (
+      <div className="page"><div className="empty">
+        <h1>Couldn't load the next titles</h1>
+        <p className="soft">Rounds you finished are saved. {error}</p>
+        <button type="button" className="button" onClick={() => void loadSet()}>Try again</button>
+      </div></div>
+    )
+  }
 
   if (set && set.items.length < 2) {
-    return <div className="page"><EmptyContest ctx={ctx} total={set.total ?? 0} /></div>
+    return <div className="page"><EmptyContest ctx={ctx} funnel={funnel} total={set.total ?? 0} /></div>
   }
+
+  const contest = ctx.types.find((type) => type.key === set?.type) ?? ctx.active
+  const more = funnel && ctx.types.some((type) =>
+    type.key !== contest.key && type.stats.total >= 2 && type.stats.rounds_to_go > 0)
 
   const byId = new Map(set?.items.map((item) => [item.id, item]))
   const total = set?.items.length ?? 0
@@ -293,8 +363,11 @@ export default function RankPage({ ctx }: { ctx: ContestContext }) {
       <div className="rank-head">
         <div>
           {/* The contests look alike by design, so the question is stated in full. */}
-          <h1>{set?.question ?? ctx.active.question}</h1>
-          <p className="soft">Judge {set?.subject ?? ctx.active.subject}.</p>
+          <h1>{set?.question ?? contest.question}</h1>
+          <p className="soft">
+            Judge {set?.subject ?? contest.subject}.
+            {more && ` Round ${Math.min(block.current.done + 1, BLOCK)} of ${BLOCK} in ${contest.label}, then the next contest.`}
+          </p>
         </div>
         <div className="rank-tools">
           <div className="seg" role="group" aria-label="Titles per round">
@@ -303,12 +376,23 @@ export default function RankPage({ ctx }: { ctx: ContestContext }) {
                 aria-label={`${option} at a time`} onClick={() => changeSize(option)}>{option}</button>
             ))}
           </div>
-          <button type="button" className="button is-quiet" onClick={() => void loadSet()}
+          <button type="button" className="button is-quiet" onClick={() => skip()}
             title="Skip these (S)">Skip these</button>
-          <button type="button" className="button is-quiet" onClick={() => void undoRound()}
-            title="Undo the last round (Z)">Undo last round</button>
+          {more && (
+            <button type="button" className="button is-quiet" onClick={() => skip(true)}>
+              Next contest
+            </button>
+          )}
+          <button type="button" className="button is-quiet" disabled={!canUndo}
+            onClick={() => void undoRound()} title="Undo the last round (Z)">Undo last round</button>
         </div>
       </div>
+
+      <Progress types={funnel ? ctx.types : [contest]} sitting={saved.length}>
+        {funnel
+          ? <Link to={`/rank?type=${contest.key}`}>Only {contest.label}</Link>
+          : <Link to="/rank?type=all">Rank every contest</Link>}
+      </Progress>
 
       {error && <p className="note is-error" role="alert">{error}</p>}
 
@@ -321,7 +405,7 @@ export default function RankPage({ ctx }: { ctx: ContestContext }) {
         >
           <h2>
             Best first <span className="soft" role="status">
-              {flash ?? (placed.length === total && total > 0 ? 'Saving…' : `${placed.length} of ${total}`)}
+              {flash ?? (placed.length === total && total > 0 && !error ? 'Saving…' : `${placed.length} of ${total}`)}
             </span>
           </h2>
 
@@ -356,12 +440,14 @@ export default function RankPage({ ctx }: { ctx: ContestContext }) {
             ))}
           </ol>
 
-          {lastPlaced && remaining.length > 0 && (
+          {lastPlaced && (
             <div className="rail-actions">
-              <button type="button" className="button is-quiet" aria-pressed={tieNext}
-                onClick={() => setTieNext(!tieNext)}>
-                Tie next with {lastPlaced.title}
-              </button>
+              {remaining.length > 0 && (
+                <button type="button" className="button is-quiet" aria-pressed={tieNext}
+                  onClick={() => setTieNext(!tieNext)}>
+                  Tie next with {lastPlaced.title}
+                </button>
+              )}
               <button type="button" className="button is-quiet" onClick={takeBack}
                 title="Take back (Backspace)">Take back</button>
             </div>
@@ -401,7 +487,7 @@ export default function RankPage({ ctx }: { ctx: ContestContext }) {
         Drop a title onto another to tie them, or hold <kbd>Shift</kbd> while clicking.{' '}
         <kbd>Backspace</kbd> takes one back, <kbd>S</kbd> skips, <kbd>Z</kbd> undoes the last round.
       </p>
-      <StatsBar stats={ctx.active.stats} />
+      <StatsBar name={contest.label} stats={contest.stats} />
     </div>
   )
 }
@@ -440,7 +526,57 @@ function RankCard({ item, lifted, onPlace, onPointerDown }: {
   )
 }
 
-function EmptyContest({ ctx, total }: { ctx: ContestContext; total: number }) {
+/**
+ * How far along the ranking is. The bar is COVERAGE (rounds had, out of the rounds
+ * every title needs), the only signal that is allowed one: see StatsBar.
+ */
+function Progress({ types, sitting, children }: {
+  types: MediaTypeInfo[]; sitting: number; children: ReactNode
+}) {
+  const sum = (of: (type: MediaTypeInfo) => number) => types.reduce((all, type) => all + of(type), 0)
+  const total = sum((type) => type.stats.total)
+  const compared = sum((type) => type.stats.compared)
+  const togo = sum((type) => type.stats.rounds_to_go)
+  const needed = sum((type) => type.stats.total * type.stats.audit_rounds_target)
+  return (
+    <div className="progress">
+      <div>
+        <strong>{compared} of {total} ranked at least once.</strong>{' '}
+        <span className="soft">
+          {togo ? `About ${plural(togo, 'round')} of six until every title has had enough.` : 'Every title has had enough rounds.'}
+          {sitting > 0 && ` ${sitting} done this sitting.`}
+        </span>
+      </div>
+      {children}
+      <span className="gauge">
+        <span style={{ width: `${needed ? (100 * sum((type) => type.stats.audit_done)) / needed : 0}%` }} />
+      </span>
+    </div>
+  )
+}
+
+function EmptyContest({ ctx, funnel, total }: {
+  ctx: ContestContext; funnel: boolean; total: number
+}) {
+  if (funnel) {
+    const misfiled = ctx.types.filter((type) => type.stats.contested_confident > 0)
+    return (
+      <div className="empty">
+        <h1>All caught up</h1>
+        <p className="soft">
+          Every title in every contest has had enough rounds.
+          {misfiled.length > 0 && ' Some still look misfiled. Those need you to pick a tier, not more rounds.'}
+        </p>
+        <p className="row">
+          {misfiled.length ? misfiled.map((type) => (
+            <Link className="button" key={type.key} to={`/?type=${type.key}`}>
+              {type.label}: {type.stats.contested_confident}
+            </Link>
+          )) : <Link className="button" to="/">See the wall</Link>}
+        </p>
+      </div>
+    )
+  }
   return (
     <div className="empty">
       {total < 2 ? (

@@ -67,8 +67,11 @@ export const api = {
     mediastack?: Record<string, boolean>   // pre-rename servers
   }>('/api/import/status'),
 
-  rankSet: (type: string, size: number) =>
-    request<RankSet>(`/api/rank/set?type=${type}&size=${size}`),
+  /** `type` 'all' lets the server pick the contest, staying with `current` unless told
+   *  to `leave` it (least covered next) or `skip` it (the next one along). */
+  rankSet: (type: string, size: number, current?: string | null, move?: 'leave' | 'skip') =>
+    request<RankSet>(`/api/rank/set?type=${type}&size=${size}`
+      + `${current ? `&current=${current}` : ''}${move ? `&${move}=1` : ''}`),
 
   submitRanking: (type: string, tiers: number[][]) =>
     request<{ set_id: number; pairs: number; stats: ContestStats }>('/api/rank/set-result', {

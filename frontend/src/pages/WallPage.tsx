@@ -9,6 +9,9 @@ import Poster from '../components/Poster'
 import TitleSheet from '../components/TitleSheet'
 import { TIER_LABELS } from '../components/TierPicker'
 
+/** Below this share compared, a place number would say more about which titles
+ *  happened to come up than how good they are. */
+const NUMBERED_FROM = 1 / 3
 const ROWS = 2                 // rows a shelf shows before "more"
 const SPINE = 28               // the width of one, as in styles.css
 const spinesAcross = (node: HTMLElement) => Math.floor(node.clientWidth / SPINE)
@@ -19,7 +22,8 @@ const spinesAcross = (node: HTMLElement) => Math.floor(node.clientWidth / SPINE)
  * It is the leaderboard and the review queue in one. The number on a poster is its
  * place in the whole contest by score, not within its shelf, so a 4 that outscores
  * a 5 shows it. Titles nobody has compared are spines: they have a tier but no
- * place, and numbering them would be made up.
+ * place, and numbering them would be made up. Until a third of the contest has been
+ * compared nothing is numbered and everything stays a poster.
  */
 export default function WallPage({ ctx }: { ctx: ContestContext }) {
   const type = ctx.active.key
@@ -48,7 +52,7 @@ export default function WallPage({ ctx }: { ctx: ContestContext }) {
 
   // A slow answer for the contest you just left must not be drawn under this one.
   const items = loaded?.type === type ? loaded.items : null
-  const { shelves, places, anyCompared } = useMemo(() => shelve(items ?? []), [items])
+  const { shelves, places, numbered } = useMemo(() => shelve(items ?? []), [items])
 
   const fresh = ctx.arrivals.filter((item) => item.media_type === type)
   const noun = ctx.active.singular
@@ -60,6 +64,7 @@ export default function WallPage({ ctx }: { ctx: ContestContext }) {
       {!items && !error && <p className="boot">Loading…</p>}
 
       {fresh.length > 0 && <NewShelf items={fresh} type={type} noun={noun} />}
+      {items && <Prompt ctx={ctx} numbered={numbered} />}
       {items && <Misfiled ctx={ctx} items={items} onOpen={open} onChanged={load} />}
 
       {items && !items.length && (
@@ -72,15 +77,10 @@ export default function WallPage({ ctx }: { ctx: ContestContext }) {
           </p>
         </div>
       )}
-      {items && items.length > 0 && !anyCompared && (
-        <p className="wall-note">
-          No {ctx.active.label} compared yet, so these sit in the tiers they were given, in no order.
-        </p>
-      )}
 
       {shelves.map((shelf) => (
         <Shelf key={`${type}-${shelf.tier}`} shelf={shelf} noun={noun} places={places}
-          asPosters={!anyCompared} onOpen={open} />
+          numbered={numbered} onOpen={open} />
       ))}
 
       {openId && (
@@ -104,19 +104,41 @@ function shelve(items: Item[]) {
       waiting: own.filter((item) => item.elo_rounds === 0),
     }
   }).filter((shelf) => shelf.compared.length + shelf.waiting.length > 0)
-  return { shelves, places, anyCompared: compared.length > 0 }
+  return { shelves, places, numbered: compared.length >= items.length * NUMBERED_FROM }
 }
 
-function Shelf({ shelf, noun, places, asPosters, onOpen }: {
+/** What the places are worth so far, and the way to make them better. */
+function Prompt({ ctx, numbered }: { ctx: ContestContext; numbered: boolean }) {
+  const { label, key, stats } = ctx.active
+  if (stats.total < 2 || (!stats.rounds_to_go && numbered)) return null
+  if (!ctx.canEdit) {
+    return numbered ? null
+      : <p className="wall-note">Too few {label} have been compared to number them yet.</p>
+  }
+  return (
+    <div className="prompt">
+      <p>
+        <strong>{stats.compared} of {stats.total} {label} ranked at least once.</strong>{' '}
+        <span className="soft">
+          About {plural(stats.rounds_to_go, 'round')} of six until the order can be trusted.
+          {!numbered && ' Numbers appear once a third have been ranked.'}
+        </span>
+      </p>
+      <Link className="button" to={`/rank?type=${key}`}>Rank {label}</Link>
+    </div>
+  )
+}
+
+function Shelf({ shelf, noun, places, numbered, onOpen }: {
   shelf: ShelfData
   noun: string
   places: Map<number, number>
-  /** Nothing in this contest has been compared: show the titles as posters. */
-  asPosters: boolean
+  /** False while too little is compared: all posters, no places. */
+  numbered: boolean
   onOpen: (id: number) => void
 }) {
-  const posters = asPosters ? shelf.waiting : shelf.compared
-  const spines = asPosters ? [] : shelf.waiting
+  const posters = numbered ? shelf.compared : [...shelf.compared, ...shelf.waiting]
+  const spines = numbered ? shelf.waiting : []
   const total = shelf.compared.length + shelf.waiting.length
   const [posterRef, across] = useFit(gridColumns, 8)
   const [all, setAll] = useState(false)
@@ -143,7 +165,7 @@ function Shelf({ shelf, noun, places, asPosters, onOpen }: {
               </span>
             )}
             <span className="caption">
-              {places.has(item.id) && <strong>{places.get(item.id)}</strong>}
+              {numbered && places.has(item.id) && <strong>{places.get(item.id)}</strong>}
               <span>{item.title}</span>
             </span>
           </button>

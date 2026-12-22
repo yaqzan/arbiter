@@ -14,6 +14,12 @@ export interface ContestStats {
   total: number
   untiered: number
   rounds: number
+  /** Titles that have been in at least one round. */
+  compared: number
+  /** Rounds each title has had, capped at the target, added up. */
+  audit_done: number
+  /** Roughly how many rounds of six until every title has had enough. */
+  rounds_to_go: number
   covered: number
   covered_pct: number
   settled: number
@@ -80,9 +86,10 @@ export interface MatchRow {
 }
 
 export interface RankSet {
-  type: string
-  question: string
-  subject: string
+  /** The contest these are from. Null only when the funnel has nothing left. */
+  type: string | null
+  question?: string
+  subject?: string
   size: number
   pool: number
   total?: number

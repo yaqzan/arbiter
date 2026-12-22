@@ -406,7 +406,8 @@ def tiers_from_pairs(rows):
 PRIORITY_WEIGHT = 250.0
 
 
-def select_set(candidates, size=6, rng=None, boundary_bias=0.65, priority=None):
+def select_set(candidates, size=6, rng=None, boundary_bias=0.65, priority=None,
+               anchor_from=None):
     """Choose `size` titles to show together for one ranking round.
 
     `candidates` is a sequence of dicts carrying `tier`, `elo_score` and
@@ -426,6 +427,9 @@ def select_set(candidates, size=6, rng=None, boundary_bias=0.65, priority=None):
     Note the fix is a *bias*, not a rule. Rounding the boundary quota made duels
     100% cross-tier, which is the opposite failure — within-tier ordering stops
     being measured at all. The fractional part is taken as a probability.
+
+    `anchor_from` (one bool per candidate) limits which titles a set may be built
+    around, so that a round always includes one that still needs it.
 
     The set is still kept narrow in score terms: a tier-1 against a tier-5 is a
     foregone conclusion and teaches nothing.
@@ -452,7 +456,10 @@ def select_set(candidates, size=6, rng=None, boundary_bias=0.65, priority=None):
 
     # Anchor on a wanted / high-uncertainty title (random among the top decile, so
     # consecutive rounds don't keep serving the same card).
-    top = np.argsort(-(sigmas + PRIORITY_WEIGHT * prio))[:max(size, len(pool) // 10)]
+    top = np.argsort(-(sigmas + PRIORITY_WEIGHT * prio))
+    if anchor_from is not None and any(anchor_from):
+        top = top[np.asarray(anchor_from, dtype=bool)[top]]
+    top = top[:max(size, len(pool) // 10)]
     anchor = int(rng.choice(top))
     a_score, a_tier = scores[anchor], filed[anchor]
 
