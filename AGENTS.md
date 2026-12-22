@@ -15,7 +15,7 @@ the domain changed.
 
 **Public repo, plug and play.** The owner's library is gitignored local state:
 `data/` (the SQLite library, cache, purge backups, `obsidian-overrides.json`),
-`.env` (paths, tokens, keys), `ops/cloudflared-config.yml`,
+`.env` (paths, tokens, keys), `ops/cloudflared-config.yml`, `ops/tailscale/.env`,
 `ops/windows/watchdog.local.psd1`. With no library DB, reads fall back to a temp
 copy of `examples/library.json` and every write refuses until `init`. Never commit
 those files or hardcode a machine path, domain, other repo's path or personal title

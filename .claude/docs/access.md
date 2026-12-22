@@ -52,6 +52,12 @@ points at the tunnel, so the app still sees loopback. Changes are made at the
 MagicDNS address `serve` prints (`http://<machine>.<tailnet>.ts.net:5002`). That
 address is printed and nowhere else; it stays off the public API.
 
+`http://arbiter` is a second tailnet door (a Docker Tailscale node plus relay, see
+`ops.md`). The relay dials the app's tailnet address, and Docker traffic leaves from
+this machine's own 100.x address, so the app trusts it. That is sound only because
+nothing but the tailnet can reach the node: no Funnel, and no published ports. The same
+rule means **any container on this machine can edit**, whatever it is.
+
 ## Switches
 
 - `ARBITER_TRUST_TAILNET` (default `1`). `0` refuses tailnet peers too, which

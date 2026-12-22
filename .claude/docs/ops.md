@@ -26,8 +26,17 @@ deliberate: the cloudflared tunnel is still named `curator`, and
   server.ps1 needs no `--host`: the launch line stays as it is. Never add
   `ARBITER_OPEN` to it. If Tailscale is not up when the service starts (a
   reboot), `api._serve_tailnet` keeps trying every 10 s, so the way in appears by
-  itself. Not `tailscale serve`, which Vesper uses: it hands requests over from
-  loopback, where the public tunnel also lands, so I would be read only too.
+  itself.
+- **Friendly name: `http://arbiter`** (also `https://arbiter.<tailnet>.ts.net`). A
+  Tailscale node in Docker plus a Caddy relay, `ops/tailscale/docker-compose.yml`, same
+  idea as Vesper's. The relay is needed because Tailscale's own proxy dials outside the
+  tailnet and hangs on the app's address. `ARBITER_UPSTREAM` (gitignored
+  `ops/tailscale/.env`) must be the app's **tailnet** address, never loopback: that is
+  where the public tunnel lands, so I would be read only. Never turn on Funnel for it.
+  Docker down: use the `<machine>:5002` address. First sign-in: the steps at the top of the
+  compose file.
+  Not a `.dev` name on Caddy: that needs a DNS-01 certificate, and Smart App Control
+  blocks the Caddy build that can get one.
 - After a change: `npm --prefix frontend run build` for the SPA (served from
   disk, so it is live at once; to try a build first use `npx vite build --outDir`),
   restart `arbiter-api` for Python, before the build when a page needs a new route. Check `/api/health`: `authed` is false on

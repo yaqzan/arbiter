@@ -1,0 +1,8 @@
+{
+	admin off
+	auto_https off
+}
+
+http://:8080 {
+	reverse_proxy {$ARBITER_UPSTREAM}
+}
