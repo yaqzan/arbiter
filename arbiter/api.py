@@ -8,12 +8,14 @@ else falls through to the SPA's `index.html` so client-side routes deep-link.
 from __future__ import annotations
 
 import json
+import os
 import queue
 import threading
 import time
 
 from flask import Flask, Response, jsonify, request, send_from_directory
 from werkzeug.serving import make_server
+from werkzeug.utils import safe_join
 
 from . import auth, catalog, config, db, media_types, ranking, scorer
 from .sources import arr, plex_meta
@@ -571,8 +573,10 @@ def create_app():
             return ('<h1>Arbiter</h1><p>Frontend not built. Run '
                     '<code>npm --prefix frontend install &amp;&amp; '
                     'npm --prefix frontend run build</code>.</p>'), 200
-        target = dist / path
-        if path and target.is_file():
+        # safe_join before any file check: on Windows a C:\ or \\host\share path would replace
+        # the base folder, and touching a share offers the account's password hash to that host.
+        target = safe_join(str(dist), path)
+        if path and target and os.path.isfile(target):
             return send_from_directory(dist, path)
         return send_from_directory(dist, 'index.html')
 

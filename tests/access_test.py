@@ -4,7 +4,9 @@ A stranger here is anything that isn't 100.64.0.0/10, and that includes loopback
 because the public Cloudflare tunnel arrives on loopback.
 """
 
+import os
 import re
+from pathlib import Path
 
 import pytest
 
@@ -84,3 +86,24 @@ def test_a_forged_header_from_loopback_is_still_a_stranger(app, header):
     assert response.status_code == 403
     health = client.get('/api/health', headers={header: value}).get_json()
     assert health['authed'] is False
+
+
+def test_a_web_path_never_reaches_the_disk_outside_the_built_app(app, monkeypatch, tmp_path):
+    """Security, 2026-12-22: `/C:/...` or `/\\\\host\\share` replaced the base folder, so a visitor
+    could test for any file and make Windows offer its password hash to a share they own."""
+    public = client_from(app, '127.0.0.1')
+    dist = tmp_path / 'dist'
+    dist.mkdir()
+    (dist / 'index.html').write_text('app page')
+    (dist / 'app.js').write_text('asset')
+    outside = tmp_path / 'outside.txt'
+    outside.write_text('x')
+    monkeypatch.setattr(config, 'FRONTEND_DIST', dist)
+    checked = []
+    real = os.path.isfile
+    monkeypatch.setattr(os.path, 'isfile', lambda p: checked.append(str(p)) or real(p))
+    monkeypatch.setattr(Path, 'is_file', lambda self: checked.append(str(self)) or real(self))
+    for path in (outside.as_posix(), '%5C%5Chost.invalid%5Cshare%5Cx', '..%5Coutside.txt'):
+        assert public.get('/' + path).data == b'app page', path
+    assert [p for p in checked if 'outside' in p or 'host.invalid' in p] == []
+    assert public.get('/app.js').data == b'asset'
