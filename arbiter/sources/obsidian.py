@@ -104,6 +104,24 @@ def _watched_at(entry):
     return None
 
 
+def season_label(timestamp):
+    """"Summer 2018" when a watch time is `_watched_at`'s stand-in for a bare Epoch.
+
+    Nobody wrote that day down, so it must not be shown as one. A film really
+    finished on the 15th of a season's month reads as its season too: vaguer,
+    never wrong.
+    """
+    if not timestamp:
+        return None
+    when = datetime.datetime.fromtimestamp(timestamp)
+    if (when.day, when.hour, when.minute, when.second) != (15, 0, 0, 0):
+        return None
+    for season, month in _SEASONS.items():
+        if month == when.month:
+            return f'{season.capitalize()} {when.year}'
+    return None
+
+
 def _parse_frontmatter(text):
     """The `key: value` block between the leading `---` fences.
 

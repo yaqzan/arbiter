@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../api'
 import type { ContestContext } from '../App'
 import type { Item } from '../types'
-import { plural, shortDate, titleColour } from '../format'
+import { plural, titleColour, watchedOn } from '../format'
 import { gridColumns, useFit } from '../useFit'
 import Poster from '../components/Poster'
 import TitleSheet from '../components/TitleSheet'
@@ -80,7 +80,7 @@ export default function WallPage({ ctx }: { ctx: ContestContext }) {
 
       {shelves.map((shelf) => (
         <Shelf key={`${type}-${shelf.tier}`} shelf={shelf} noun={noun} places={places}
-          numbered={numbered} onOpen={open} />
+          numbered={numbered} dates={ctx.canEdit} onOpen={open} />
       ))}
 
       {openId && (
@@ -129,12 +129,14 @@ function Prompt({ ctx, numbered }: { ctx: ContestContext; numbered: boolean }) {
   )
 }
 
-function Shelf({ shelf, noun, places, numbered, onOpen }: {
+function Shelf({ shelf, noun, places, numbered, dates, onOpen }: {
   shelf: ShelfData
   noun: string
   places: Map<number, number>
   /** False while too little is compared: all posters, no places. */
   numbered: boolean
+  /** Watch dates are for the owner, never a visitor. */
+  dates: boolean
   onOpen: (id: number) => void
 }) {
   const posters = numbered ? shelf.compared : [...shelf.compared, ...shelf.waiting]
@@ -168,6 +170,7 @@ function Shelf({ shelf, noun, places, numbered, onOpen }: {
               {numbered && places.has(item.id) && <strong>{places.get(item.id)}</strong>}
               <span>{item.title}</span>
             </span>
+            {dates && <span className="date soft">{watchedOn(item)}</span>}
           </button>
         ))}
         {cut && (
@@ -181,14 +184,16 @@ function Shelf({ shelf, noun, places, numbered, onOpen }: {
         {!posters.length && <p className="soft none">None compared yet</p>}
       </div>
 
-      {spines.length > 0 && <Spines items={spines} onOpen={onOpen} />}
+      {spines.length > 0 && <Spines items={spines} dates={dates} onOpen={onOpen} />}
     </section>
   )
 }
 
 const HEIGHTS = [100, 94, 97, 91, 96]
 
-function Spines({ items, onOpen }: { items: Item[]; onOpen: (id: number) => void }) {
+function Spines({ items, dates, onOpen }: {
+  items: Item[]; dates: boolean; onOpen: (id: number) => void
+}) {
   const [ref, across] = useFit(spinesAcross, 11)
   const [all, setAll] = useState(false)
   const room = across * ROWS
@@ -201,7 +206,8 @@ function Spines({ items, onOpen }: { items: Item[]; onOpen: (id: number) => void
       {rows.map((row, index) => (
         <div className="spine-row" key={index}>
           {row.map((item) => (
-            <button type="button" key={item.id} title={item.title}
+            <button type="button" key={item.id}
+              title={[item.title, dates && watchedOn(item)].filter(Boolean).join(', ')}
               style={{ ...titleColour(item.title), height: `${HEIGHTS[item.id % HEIGHTS.length]}%` }}
               onClick={() => onOpen(item.id)}>
               <span>{item.title}</span>
@@ -237,7 +243,7 @@ function NewShelf({ items, type, noun }: { items: Item[]; type: string; noun: st
           <Link className="wall-title" key={item.id} to={`/new?type=${type}&title=${item.id}`}>
             <Poster item={item} size="wall" />
             <span className="caption"><span>{item.title}</span></span>
-            <span className="date">{shortDate(item.last_watched_at)}</span>
+            <span className="date">{watchedOn(item)}</span>
           </Link>
         ))}
       </div>

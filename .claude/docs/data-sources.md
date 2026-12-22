@@ -68,6 +68,12 @@ library page). `_EXPECTED_KIND` fences a Film note off a series and vice versa,
 but lists no kind for documentaries (a nature series and a feature documentary
 are both valid answers there).
 
+**A note with only an `Epoch` ("Summer 2018") has no real watch date.** The importer
+stores the middle of that season so sorting works, and `obsidian.season_label` spots
+those stand-ins (midnight on the 15th of the season's month) so `serialize` can send
+`watched_season`. Pages show that instead, through `format.watchedOn`: never print
+`last_watched_at` directly, or season-only titles claim a day nobody wrote down.
+
 ## Metadata: Plex's metadata provider, no TMDB key needed
 
 `metadata.provider.plex.tv/library/metadata/<ratingKey>` resolves a `plex://` GUID

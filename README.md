@@ -166,7 +166,7 @@ nothing else changes.
 
 | Page | What it's for |
 |---|---|
-| **The wall** | Home. Every title in a contest on five shelves, one per tier, numbered by score. Titles you haven't compared yet are spines. Anything whose score has moved out of its tier is flagged at the top; nothing changes on its own. Click a title to see its score and history, or change its tier or contest. |
+| **The wall** | Home. Every title in a contest on five shelves, one per tier, numbered by score. Titles you haven't compared yet are spines. Anything whose score has moved out of its tier is flagged at the top; nothing changes on its own. Click a title to see its score and history, open it on IMDb, or change its tier or contest. |
 | **New** | Titles that came in since you set up, one at a time: pick where each goes among five you already know. |
 | **Rank** | Six titles at a time from every contest, starting with whatever has been ranked least, until everything has had four rounds. Stick to one contest if you prefer. Order six. Click to place, `Shift`/`Ctrl`+click to tie, drag to put a card exactly where you want it, `⌫` takes one back, `S` skips, `Z` undoes the round. It submits when the last card lands. |
 | **Past rounds** | Every round, in the order you gave it. Fix a mis-click here and the scores update. |

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 import type { ContestContext } from '../App'
 import type { Item } from '../types'
+import { imdbUrl, watchedOn } from '../format'
 import Poster from '../components/Poster'
 import TierPicker from '../components/TierPicker'
 import TitleSheet from '../components/TitleSheet'
@@ -77,11 +78,13 @@ export default function LibraryPage({ ctx }: { ctx: ContestContext }) {
               <span>
                 {item.title}
                 <span className="soft">
-                  {[item.year, item.studio, item.archived && 'archived', item.ownership?.owned && 'on disk']
+                  {[item.year, item.studio, ctx.canEdit && item.last_watched_at && `watched ${watchedOn(item)}`,
+                    item.archived && 'archived', item.ownership?.owned && 'on disk']
                     .filter(Boolean).join(' · ')}
                 </span>
               </span>
             </button>
+            <a href={imdbUrl(item)} target="_blank" rel="noreferrer" aria-label={`${item.title} on IMDb`}>IMDb</a>
             <span className="row-score soft">
               {item.elo_rounds ? Math.round(item.elo_score ?? 0) : 'Not compared'}
             </span>

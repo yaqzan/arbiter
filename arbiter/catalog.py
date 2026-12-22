@@ -15,7 +15,7 @@ import re
 import time
 
 from . import db, media_types, ranking, scorer
-from .sources import plex_meta
+from .sources import obsidian, plex_meta
 
 # Columns an import is allowed to refresh. Note what is absent: tier, media_type,
 # notes, archived.
@@ -423,6 +423,8 @@ def serialize(row):
             item[column] = []
     item['watched'] = bool(item.get('watched'))
     item['archived'] = bool(item.get('archived'))
+    # Set when only the season is known; pages show it in place of the date.
+    item['watched_season'] = obsidian.season_label(item.get('last_watched_at'))
 
     score, sigma, tier = item.get('elo_score'), item.get('elo_sigma'), item.get('tier')
     item['implied_tier'] = scorer.implied_tier(score)

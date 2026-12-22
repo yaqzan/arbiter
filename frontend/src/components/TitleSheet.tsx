@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import type { ContestContext } from '../App'
 import type { Item, MatchRow } from '../types'
-import { plural, shortDate } from '../format'
+import { imdbUrl, plural, watchedOn } from '../format'
 import Poster from './Poster'
 import TierPicker, { TIER_LABELS } from './TierPicker'
 
@@ -60,7 +60,9 @@ export default function TitleSheet({ id, ctx, onClose, onChanged }: {
           <>
             <Poster item={item} size="hero" />
             <div className="sheet-main">
-              <h2>{item.title}</h2>
+              <h2>
+                <a href={imdbUrl(item)} target="_blank" rel="noreferrer" title="Open on IMDb">{item.title}</a>
+              </h2>
               <p className="soft">
                 {[item.year, item.studio, item.genres.slice(0, 2).join(', ')]
                   .filter(Boolean).join(' · ')}
@@ -98,7 +100,7 @@ export default function TitleSheet({ id, ctx, onClose, onChanged }: {
                 <div className="sheet-row">
                   <span className="soft">Watched</span>
                   <span>
-                    {shortDate(item.last_watched_at)}
+                    {watchedOn(item)}
                     {item.episodes_watched > 0 && `, ${plural(item.episodes_watched, 'episode')}`}
                   </span>
                 </div>

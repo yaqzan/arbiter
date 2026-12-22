@@ -1,3 +1,5 @@
+import type { Item } from './types'
+
 /** "19 Dec", with the year once it is not this one. */
 export function shortDate(seconds: number | null | undefined): string {
   if (!seconds) return ''
@@ -6,6 +8,18 @@ export function shortDate(seconds: number | null | undefined): string {
   return date.toLocaleDateString('en-GB', {
     day: 'numeric', month: 'short', year: sameYear ? undefined : 'numeric',
   })
+}
+
+/** When it was last watched: the day, or only the season if that is all we know. */
+export function watchedOn(item: Pick<Item, 'last_watched_at' | 'watched_season'>): string {
+  return item.watched_season || shortDate(item.last_watched_at)
+}
+
+/** Its IMDb page, or an IMDb search for the few titles we have no id for. */
+export function imdbUrl(item: Pick<Item, 'imdb_id' | 'title' | 'year'>): string {
+  if (item.imdb_id) return `https://www.imdb.com/title/${item.imdb_id}/`
+  const query = [item.title, item.year].filter(Boolean).join(' ')
+  return `https://www.imdb.com/find/?q=${encodeURIComponent(query)}`
 }
 
 export function plural(count: number, one: string, many = `${one}s`): string {

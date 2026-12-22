@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../api'
 import type { ContestContext } from '../App'
 import type { Anchors, Item } from '../types'
-import { plural, shortDate } from '../format'
+import { imdbUrl, plural, watchedOn } from '../format'
 import Poster from '../components/Poster'
 import TierPicker, { TIER_LABELS } from '../components/TierPicker'
 import TitleSheet from '../components/TitleSheet'
@@ -218,11 +218,13 @@ function PlaceOne({ id, contest, onPlaced, onSkip, onDetails }: {
       <div className="place-title">
         <Poster item={item} size="hero" />
         <div>
-          <h2>{item.title}</h2>
+          <h2>
+            <a href={imdbUrl(item)} target="_blank" rel="noreferrer" title="Open on IMDb">{item.title}</a>
+          </h2>
           <p className="soft">
             {[contest, item.year, item.studio].filter(Boolean).join(' · ')}
           </p>
-          {item.last_watched_at && <p>Watched {shortDate(item.last_watched_at)}</p>}
+          {item.last_watched_at && <p>Watched {watchedOn(item)}</p>}
           {item.summary && <p className="place-summary soft">{item.summary}</p>}
           <p className="row">
             {onSkip && (

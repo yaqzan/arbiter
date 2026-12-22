@@ -6,7 +6,7 @@ import { isFunnel } from '../App'
 import type { ContestContext } from '../App'
 import { usePointerDrag } from '../dnd'
 import type { Item, MediaTypeInfo, RankSet } from '../types'
-import { plural } from '../format'
+import { plural, watchedOn } from '../format'
 import Poster from '../components/Poster'
 import StatsBar from '../components/StatsBar'
 
@@ -520,7 +520,8 @@ function RankCard({ item, lifted, onPlace, onPointerDown }: {
       <Poster item={item} size="card" />
       <span className="rank-card-title">{item.title}</span>
       <span className="soft">
-        {[item.year, item.tier && `filed as a ${item.tier}`].filter(Boolean).join(' · ')}
+        {[item.year, item.tier && `filed as a ${item.tier}`,
+          item.last_watched_at && `watched ${watchedOn(item)}`].filter(Boolean).join(' · ')}
       </span>
     </button>
   )

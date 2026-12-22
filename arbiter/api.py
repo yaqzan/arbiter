@@ -81,9 +81,10 @@ def create_app():
         return auth.authorised(request.remote_addr)
 
     def public_view(item):
-        """What a stranger sees of one title: everything except my notes."""
+        """What a stranger sees of one title: no notes, no season I watched it."""
         if not authed():
             item.pop('notes', None)
+            item.pop('watched_season', None)
         return item
 
     # Registered first, so it runs before the example-library check: a stranger

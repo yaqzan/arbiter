@@ -53,6 +53,8 @@ export interface Item {
   watch_count: number
   episodes_watched: number
   last_watched_at: number | null
+  /** "Summer 2018" when that is all the log says. Never sent to a visitor. */
+  watched_season?: string | null
 
   tier: number | null
   tier_label: string | null
