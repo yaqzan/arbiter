@@ -42,7 +42,9 @@ mis-filed ~10 of 75.
 
 Narrowing, in order: a `(1982)` the user put in the note's own name (must be
 stripped before searching — Discover ranks the parenthesised form below a newer
-film of the same name); the watched year (a release after the watch is
+film of the same name); a year Plex put inside the title, which is dropped for the
+compare (otherwise "Cosmos (2014)" never answers to "Cosmos" and the 1980 show is the
+only exact match); the watched year (a release after the watch is
 impossible); `catalog._distinct_films` (Discover's index carries
 duplicate/year-less shadow records that read as ambiguity but aren't).
 

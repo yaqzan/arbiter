@@ -42,8 +42,9 @@ loopback and is a stranger. Whatever loopback can reach, the internet can reach.
 `api.serve()` listens on `ARBITER_HOST` (127.0.0.1) and on this machine's
 Tailscale IPv4 (`tailscale ip -4`, or `ARBITER_TAILSCALE_IP`). Binding every
 interface would let the LAN connect as well, and the whole guarantee is that the
-socket proves where a request came from. No Tailscale on the box: the second bind
-is skipped and everyone, me included, gets the read-only site. `--debug` serves
+socket proves where a request came from. The second bind is
+retried until Tailscale is connected; with none on the box it is skipped. Until it is
+up everyone, me included, gets the read-only site. `--debug` serves
 loopback only.
 
 The public hostname can't be the way in, even from a phone on the tailnet: it

@@ -24,8 +24,10 @@ deliberate: the cloudflared tunnel is still named `curator`, and
   the tunnel lands, read only) and the Tailscale IP on the same port (writes). I
   edit at `http://<machine>.<tailnet>.ts.net:5002`; `serve` prints the real one.
   server.ps1 needs no `--host`: the launch line stays as it is. Never add
-  `ARBITER_OPEN` to it. If Tailscale is not up when the service starts, the tailnet
-  bind is skipped until the next restart.
+  `ARBITER_OPEN` to it. If Tailscale is not up when the service starts (a
+  reboot), `api._serve_tailnet` keeps trying every 10 s, so the way in appears by
+  itself. Not `tailscale serve`, which Vesper uses: it hands requests over from
+  loopback, where the public tunnel also lands, so I would be read only too.
 - After a change: `npm --prefix frontend run build` for the SPA (served from
   disk, so it is live at once; to try a build first use `npx vite build --outDir`),
   restart `arbiter-api` for Python, before the build when a page needs a new route. Check `/api/health`: `authed` is false on

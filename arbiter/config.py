@@ -97,24 +97,33 @@ OPEN_ACCESS = (os.environ.get('ARBITER_OPEN')
 
 _TAILSCALE_IP_CACHE = []
 
+# These run every few seconds while Tailscale is down, so never flash a console.
+_NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+
+
+def tailscale_installed():
+    """Whether there is any point waiting for a tailnet address."""
+    return bool(str(setting('tailscale_ip', '')).strip() or shutil.which(TAILSCALE_EXE))
+
 
 def tailscale_ip():
     """This machine's tailnet IPv4, or '' if Tailscale isn't running.
 
     Returns empty rather than raising, so the app still boots on a box without
-    Tailscale and simply skips the second bind.
+    Tailscale. Only a real answer is kept: "not connected" can change.
     """
     if _TAILSCALE_IP_CACHE:
         return _TAILSCALE_IP_CACHE[0]
     address = str(setting('tailscale_ip', '')).strip()
     if not address:
         try:
-            out = subprocess.run([TAILSCALE_EXE, 'ip', '-4'],
+            out = subprocess.run([TAILSCALE_EXE, 'ip', '-4'], creationflags=_NO_WINDOW,
                                  capture_output=True, text=True, timeout=10)
             address = (out.stdout or '').strip().splitlines()[0].strip()
         except (OSError, subprocess.SubprocessError, IndexError):
             address = ''
-    _TAILSCALE_IP_CACHE.append(address)
+    if address:
+        _TAILSCALE_IP_CACHE.append(address)
     return address
 
 
@@ -133,7 +142,7 @@ def tailnet_url():
         return _TAILNET_URL_CACHE[0]
     host = ''
     try:
-        out = subprocess.run([TAILSCALE_EXE, 'status', '--json'],
+        out = subprocess.run([TAILSCALE_EXE, 'status', '--json'], creationflags=_NO_WINDOW,
                              capture_output=True, text=True, timeout=10)
         host = (json.loads(out.stdout or '{}')
                 .get('Self', {}).get('DNSName', '') or '').rstrip('.')

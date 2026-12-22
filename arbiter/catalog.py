@@ -11,6 +11,7 @@ survived.
 from __future__ import annotations
 
 import json
+import re
 import time
 
 from . import db, media_types, ranking, scorer
@@ -278,7 +279,11 @@ def resolve_obsidian_entry(entry, search=None):
     # sits well down a page otherwise full of shows that merely contain them.
     hits = search(query, limit=20) or []
 
-    named = [h for h in hits if obsidian.normalize_title(h.get('title')) == wanted]
+    # Plex writes some names with the year inside: "Cosmos (2014)". Unless that also
+    # answers to "Cosmos", the only exact match is the older show with the bare name.
+    named = [h for h in hits if wanted in (
+        obsidian.normalize_title(h.get('title')),
+        obsidian.normalize_title(re.sub(r'\s*\(\d{4}\)$', '', h.get('title') or '')))]
     exact = _distinct_films([h for h in named if not kind or h.get('type') == kind])
     if not exact:
         if not hits:

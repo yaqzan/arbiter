@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import queue
+import socket
 import threading
 import time
 
@@ -19,6 +20,9 @@ from werkzeug.utils import safe_join
 
 from . import auth, catalog, config, db, media_types, ranking, scorer
 from .sources import arr, plex_meta
+
+# Seconds between tries for the tailnet address when Tailscale isn't connected yet.
+TAILNET_RETRY_S = 10
 
 DEFAULT_SET_SIZE = 6
 ALLOWED_SET_SIZES = (4, 6, 9)
@@ -659,8 +663,41 @@ def create_app():
     return app
 
 
+def _serve_tailnet(app, port):
+    """Listen on the tailnet address, however late it turns up.
+
+    After a reboot this can start before Tailscale is connected. The address is then
+    unknown, or known and not bindable yet, and binding once left the site read only
+    for me until someone restarted it.
+    """
+    waiting = False
+    while True:
+        address = config.tailscale_ip()
+        if address:
+            try:
+                with socket.socket() as probe:
+                    probe.bind((address, 0))
+            except OSError:
+                pass
+            else:
+                # A port already taken is not worth waiting for: werkzeug says so once
+                # and ends this thread.
+                server = make_server(address, port, app, threaded=True)
+                print(f'Arbiter on http://{address}:{port}   <- changes are made here')
+                url = config.tailnet_url()
+                if url:
+                    print(f'  tailnet: {url}')
+                server.serve_forever()
+                return
+        if not waiting:
+            waiting = True
+            print('  Tailscale is not connected: the site is read only for everyone, you '
+                  'included, until it is. Still trying.')
+        time.sleep(TAILNET_RETRY_S)
+
+
 def serve(host=None, port=None, debug=False):
-    """Listen on loopback and, if Tailscale is up, on the tailnet address too.
+    """Listen on loopback and, once Tailscale is up, on the tailnet address too.
 
     Two named binds rather than 0.0.0.0. Binding everything would also expose the
     port to the LAN, and the guarantee here is that the SOCKET proves where a
@@ -676,25 +713,13 @@ def serve(host=None, port=None, debug=False):
         print(f'  ! binding {host} exposes the port to your whole network. '
               'Writes still need a tailnet peer, but prefer the default.')
 
-    tailnet = config.tailscale_ip() if config.TRUST_TAILNET else ''
-    hosts = [host]
-    if tailnet and tailnet != host and not debug:
-        hosts.append(tailnet)
-
-    for bound in hosts:
-        print(f'Arbiter on http://{bound}:{port}'
-              + ('   <- changes are made here' if bound == tailnet
-                 else '   (read only unless you are on the tailnet)'))
+    print(f'Arbiter on http://{host}:{port}   (read only unless you are on the tailnet)')
     if config.PUBLIC_ORIGIN:
         print(f'  public: {config.PUBLIC_ORIGIN} (read only)')
-    if tailnet and len(hosts) > 1:
-        url = config.tailnet_url()
-        if url:
-            print(f'  tailnet: {url}')
-    elif tailnet and debug:
+    if debug:
         print('  --debug serves loopback only; the tailnet bind is skipped.')
-    else:
-        print('  Tailscale not detected: nobody can change anything through the '
+    elif config.TRUST_TAILNET and not config.tailscale_installed():
+        print('  Tailscale not installed: nobody can change anything through the '
               'site, you included. Set ARBITER_OPEN=1 for local development.')
     if config.OPEN_ACCESS:
         print('  !! ARBITER_OPEN=1: EVERY caller can change everything, including '
@@ -704,7 +729,8 @@ def serve(host=None, port=None, debug=False):
         app.run(host=host, port=port, threaded=True, debug=True, use_reloader=True)
         return
 
-    servers = [make_server(bound, port, app, threaded=True) for bound in hosts]
-    for server in servers[1:]:
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-    servers[0].serve_forever()
+    server = make_server(host, port, app, threaded=True)
+    if (config.TRUST_TAILNET and config.tailscale_installed()
+            and host != config.tailscale_ip()):
+        threading.Thread(target=_serve_tailnet, args=(app, port), daemon=True).start()
+    server.serve_forever()
