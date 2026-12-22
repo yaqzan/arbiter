@@ -15,7 +15,7 @@ import re
 import time
 
 from . import db, media_types, ranking, scorer
-from .sources import obsidian, plex_meta
+from .sources import plex_meta
 
 # Columns an import is allowed to refresh. Note what is absent: tier, media_type,
 # notes, archived.
@@ -78,6 +78,10 @@ def upsert(fields, *, source='manual', watch=None):
     the Plex ledger. Watch counts are taken as the max of what we hold and what
     arrived, never reset downward — an import from a machine that lost its
     library should not erase the fact that you saw something.
+
+    The watch DATE is different: `logged` marks one written down by hand (the
+    Obsidian log), which beats Plex's even when Plex's is later. Plex stamps the
+    moment you ticked "watched", so a batch of old films all claim one evening.
     """
     now = int(time.time())
     existing = find_existing(fields)
@@ -92,6 +96,8 @@ def upsert(fields, *, source='manual', watch=None):
         row['watch_count'] = 0
         row['episodes_watched'] = 0
         row['last_watched_at'] = None
+        row['watched_season'] = None
+        row['watch_logged'] = 0
         row['tier'] = fields.get('tier')
 
         if watch:
@@ -100,6 +106,8 @@ def upsert(fields, *, source='manual', watch=None):
             row['watch_count'] = int(watch.get('watch_count') or 0)
             row['episodes_watched'] = int(watch.get('episodes_watched') or 0)
             row['last_watched_at'] = watch.get('last_watched_at')
+            row['watched_season'] = watch.get('season')
+            row['watch_logged'] = int(bool(watch.get('logged') and row['last_watched_at']))
             row['tier'] = row['tier'] or tier_from_plex_rating(watch.get('user_rating'))
 
         # Seed the fit's starting point so a brand-new title has a sane score
@@ -125,7 +133,10 @@ def upsert(fields, *, source='manual', watch=None):
         if updates['watch_count'] or updates['episodes_watched']:
             updates['watched'] = 1
         last = watch.get('last_watched_at')
-        if last and (existing['last_watched_at'] or 0) < last:
+        if last and watch.get('logged'):
+            updates.update(last_watched_at=last, watched_season=watch.get('season'),
+                           watch_logged=1)
+        elif last and not existing['watch_logged'] and (existing['last_watched_at'] or 0) < last:
             updates['last_watched_at'] = last
         if existing['tier'] is None:
             seeded = tier_from_plex_rating(watch.get('user_rating'))
@@ -342,6 +353,7 @@ def import_obsidian(entries, *, dry_run=False, on_progress=None):
                 _, action = upsert(fields, source='obsidian-manual', watch={
                     'watch_count': 1, 'episodes_watched': 0,
                     'last_watched_at': entry.get('watched_at'), 'user_rating': None,
+                    'season': entry.get('watched_season'), 'logged': True,
                 })
                 result[action] += 1
                 touched_types.add(fields['media_type'])
@@ -395,6 +407,7 @@ def import_obsidian(entries, *, dry_run=False, on_progress=None):
             'watch_count': 1,
             'episodes_watched': 0,
             'last_watched_at': entry.get('watched_at'),
+            'season': entry.get('watched_season'), 'logged': True,
             'user_rating': None,
         })
         result[action] += 1
@@ -423,8 +436,6 @@ def serialize(row):
             item[column] = []
     item['watched'] = bool(item.get('watched'))
     item['archived'] = bool(item.get('archived'))
-    # Set when only the season is known; pages show it in place of the date.
-    item['watched_season'] = obsidian.season_label(item.get('last_watched_at'))
 
     score, sigma, tier = item.get('elo_score'), item.get('elo_sigma'), item.get('tier')
     item['implied_tier'] = scorer.implied_tier(score)

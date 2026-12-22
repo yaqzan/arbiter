@@ -10,9 +10,20 @@ export function shortDate(seconds: number | null | undefined): string {
   })
 }
 
-/** When it was last watched: the day, or only the season if that is all we know. */
-export function watchedOn(item: Pick<Item, 'last_watched_at' | 'watched_season'>): string {
-  return item.watched_season || shortDate(item.last_watched_at)
+/** "Watched 23 May 2022", or the season if that is all we know. Empty when unknown.
+ *  Always says "Watched" and always carries the year, so it cannot be read as the
+ *  release date: that one is `released`. */
+export function watched(item: Pick<Item, 'last_watched_at' | 'watched_season'>): string {
+  if (!item.last_watched_at) return ''
+  const day = new Date(item.last_watched_at * 1000).toLocaleDateString('en-GB', {
+    day: 'numeric', month: 'short', year: 'numeric',
+  })
+  return `Watched ${item.watched_season || day}`
+}
+
+/** "Released 2019". */
+export function released(item: Pick<Item, 'year'>): string {
+  return item.year ? `Released ${item.year}` : ''
 }
 
 /** Its IMDb page, or an IMDb search for the few titles we have no id for. */

@@ -73,3 +73,21 @@ def test_a_star_rating_fills_a_blank_tier_but_never_replaces_a_filed_one(temp_db
 
     assert temp_db.one('SELECT tier FROM items WHERE id = ?', (blank,))['tier'] == 5
     assert temp_db.one('SELECT tier FROM items WHERE id = ?', (filed,))['tier'] == 2
+
+
+def test_the_logs_watch_date_beats_a_later_plex_one_and_stays(temp_db):
+    """Owner, 2026-12-22: the log wins. Plex stamps the moment a title was ticked
+    watched, and those stamps had replaced the logged day on 129 titles."""
+    film = {'title': 'Rashomon', 'year': 1950, 'media_type': 'movie', 'tmdb_id': '1064213'}
+    ticked = {'watch_count': 1, 'last_watched_at': 2_000}
+    logged = {'watch_count': 1, 'last_watched_at': 1_000, 'season': 'Summer 2018', 'logged': True}
+
+    def shown():
+        row = temp_db.one('SELECT last_watched_at, watched_season FROM items')
+        return row['last_watched_at'], row['watched_season']
+
+    catalog.upsert(film, source='plex-watch', watch=ticked)
+    catalog.upsert(film, source='obsidian', watch=logged)
+    assert shown() == (1_000, 'Summer 2018')
+    catalog.upsert(film, source='plex-watch', watch={**ticked, 'last_watched_at': 3_000})
+    assert shown() == (1_000, 'Summer 2018')

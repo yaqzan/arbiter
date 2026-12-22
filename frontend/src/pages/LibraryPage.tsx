@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 import type { ContestContext } from '../App'
 import type { Item } from '../types'
-import { imdbUrl, watchedOn } from '../format'
+import { imdbUrl, released, watched } from '../format'
 import Poster from '../components/Poster'
 import TierPicker from '../components/TierPicker'
 import TitleSheet from '../components/TitleSheet'
@@ -78,7 +78,7 @@ export default function LibraryPage({ ctx }: { ctx: ContestContext }) {
               <span>
                 {item.title}
                 <span className="soft">
-                  {[item.year, item.studio, ctx.canEdit && item.last_watched_at && `watched ${watchedOn(item)}`,
+                  {[released(item), item.studio, ctx.canEdit && watched(item),
                     item.archived && 'archived', item.ownership?.owned && 'on disk']
                     .filter(Boolean).join(' · ')}
                 </span>

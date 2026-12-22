@@ -97,7 +97,7 @@ where the file name is the title:
 Type: "Film"            # Film, TV, Anime, Anime Movie or Documentary
 Status: "Finished"      # anything else is skipped
 Score /5: "⭐️⭐️⭐️⭐️"   # the number of stars becomes the tier
-Finished: 2025-03-29    # optional, helps tell remakes apart
+Finished: 2025-03-29    # optional: the watch date shown (beats Plex's), and tells remakes apart
 ---
 ```
 

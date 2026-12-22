@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../api'
 import type { ContestContext } from '../App'
 import type { Item } from '../types'
-import { plural, titleColour, watchedOn } from '../format'
+import { plural, released, titleColour, watched } from '../format'
 import { gridColumns, useFit } from '../useFit'
 import Poster from '../components/Poster'
 import TitleSheet from '../components/TitleSheet'
@@ -170,7 +170,7 @@ function Shelf({ shelf, noun, places, numbered, dates, onOpen }: {
               {numbered && places.has(item.id) && <strong>{places.get(item.id)}</strong>}
               <span>{item.title}</span>
             </span>
-            {dates && <span className="date soft">{watchedOn(item)}</span>}
+            {dates && <span className="date soft">{watched(item)}</span>}
           </button>
         ))}
         {cut && (
@@ -207,7 +207,7 @@ function Spines({ items, dates, onOpen }: {
         <div className="spine-row" key={index}>
           {row.map((item) => (
             <button type="button" key={item.id}
-              title={[item.title, dates && watchedOn(item)].filter(Boolean).join(', ')}
+              title={[item.title, released(item), dates && watched(item)].filter(Boolean).join(', ')}
               style={{ ...titleColour(item.title), height: `${HEIGHTS[item.id % HEIGHTS.length]}%` }}
               onClick={() => onOpen(item.id)}>
               <span>{item.title}</span>
@@ -243,7 +243,7 @@ function NewShelf({ items, type, noun }: { items: Item[]; type: string; noun: st
           <Link className="wall-title" key={item.id} to={`/new?type=${type}&title=${item.id}`}>
             <Poster item={item} size="wall" />
             <span className="caption"><span>{item.title}</span></span>
-            <span className="date">{watchedOn(item)}</span>
+            <span className="date">{watched(item)}</span>
           </Link>
         ))}
       </div>

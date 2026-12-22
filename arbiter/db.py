@@ -24,7 +24,7 @@ from pathlib import Path
 
 from . import config
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 _local = threading.local()
 
@@ -69,6 +69,10 @@ CREATE TABLE IF NOT EXISTS items (
     watch_count       INTEGER NOT NULL DEFAULT 0,
     episodes_watched  INTEGER NOT NULL DEFAULT 0,
     last_watched_at   INTEGER,
+    -- "Summer 2018" when the log gives no day; last_watched_at is then a stand-in.
+    watched_season    TEXT,
+    -- 1 when the date came from the hand-written log: a Plex import leaves it be.
+    watch_logged      INTEGER NOT NULL DEFAULT 0,
 
     -- the ranking columns. `tier` is the filed 1-5 rating and seeds the fit's
     -- prior; the other three are the fit's output and are rewritten wholesale on
@@ -226,6 +230,13 @@ def ensure_schema():
         if 'placed_id' not in columns:
             conn.execute('ALTER TABLE rank_sets ADD COLUMN placed_id INTEGER '
                          'REFERENCES items(id) ON DELETE CASCADE')
+        # ... and before schema 3, items without where the watch date came from.
+        columns = {r['name'] for r in conn.execute('PRAGMA table_info(items)')}
+        if 'watched_season' not in columns:
+            conn.execute('ALTER TABLE items ADD COLUMN watched_season TEXT')
+        if 'watch_logged' not in columns:
+            conn.execute('ALTER TABLE items ADD COLUMN watch_logged '
+                         'INTEGER NOT NULL DEFAULT 0')
         conn.execute('INSERT OR REPLACE INTO meta(key, value) VALUES (?, ?)',
                      ('schema_version', str(SCHEMA_VERSION)))
     return conn

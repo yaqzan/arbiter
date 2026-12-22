@@ -85,6 +85,7 @@ def create_app():
         if not authed():
             item.pop('notes', None)
             item.pop('watched_season', None)
+            item.pop('watch_logged', None)
         return item
 
     # Registered first, so it runs before the example-library check: a stranger

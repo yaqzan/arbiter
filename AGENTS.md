@@ -145,7 +145,8 @@ Full detail: [`data-sources.md`](.claude/docs/data-sources.md).
 - **Watch ledger from Plex's SQLite, not HTTP** — `metadata_item_settings` keys on
   the global `plex://` GUID, survives migration. **Copy the WAL** (`-wal`/`-shm`),
   not just `.db` — the main file alone reports 0 rows.
-- **Tiers from an Obsidian media log** (`ARBITER_OBSIDIAN_VAULT`), not Plex.
+- **Tiers from an Obsidian media log** (`ARBITER_OBSIDIAN_VAULT`), not Plex. Its watch
+  date beats a later Plex one too (`watch_logged`).
   TV/anime logged per season; `obsidian.series_title` groups them, tier = mean
   rounded up at the half. Title resolved against Discover only on an exact
   unambiguous normalized match (never top-hit) — a wrong match is worse than a gap.

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import type { ContestContext } from '../App'
 import type { Item, MatchRow } from '../types'
-import { imdbUrl, plural, watchedOn } from '../format'
+import { imdbUrl, plural, released, watched } from '../format'
 import Poster from './Poster'
 import TierPicker, { TIER_LABELS } from './TierPicker'
 
@@ -64,9 +64,15 @@ export default function TitleSheet({ id, ctx, onClose, onChanged }: {
                 <a href={imdbUrl(item)} target="_blank" rel="noreferrer" title="Open on IMDb">{item.title}</a>
               </h2>
               <p className="soft">
-                {[item.year, item.studio, item.genres.slice(0, 2).join(', ')]
+                {[released(item), item.studio, item.genres.slice(0, 2).join(', ')]
                   .filter(Boolean).join(' · ')}
               </p>
+              {ctx.canEdit && item.last_watched_at && (
+                <p>
+                  {watched(item)}
+                  {item.episodes_watched > 0 && `, ${plural(item.episodes_watched, 'episode')}`}
+                </p>
+              )}
               {item.summary && <p className="sheet-summary">{item.summary}</p>}
 
               {item.contested && item.implied_tier && (
@@ -96,15 +102,6 @@ export default function TitleSheet({ id, ctx, onClose, onChanged }: {
                     : 'Not compared yet'}
                 </span>
               </div>
-              {ctx.canEdit && item.last_watched_at && (
-                <div className="sheet-row">
-                  <span className="soft">Watched</span>
-                  <span>
-                    {watchedOn(item)}
-                    {item.episodes_watched > 0 && `, ${plural(item.episodes_watched, 'episode')}`}
-                  </span>
-                </div>
-              )}
               {results.map(([label, titles]) => (
                 <div className="sheet-row" key={label}>
                   <span className="soft">{label}</span><span>{titles.join(', ')}</span>

@@ -86,40 +86,24 @@ def _watch_year(entry):
 
 
 def _watched_at(entry):
-    """`Finished`/`Started` as a unix timestamp, else the middle of the Epoch."""
+    """When the note says it was watched: `(timestamp, season)`.
+
+    `Finished`/`Started` give a real day and no season. Failing those, the latest
+    season in the Epoch gives its label ("Summer 2018") and the middle of it as a
+    stand-in timestamp, which is for sorting and must not be shown as a date.
+    """
     for key in ('Finished', 'Started'):
         raw = str(entry.get(key) or '').strip()
         try:
-            return int(datetime.datetime.strptime(raw[:10], '%Y-%m-%d').timestamp())
+            return int(datetime.datetime.strptime(raw[:10], '%Y-%m-%d').timestamp()), None
         except (ValueError, OSError):
             continue
-    epoch = str(entry.get('Epoch') or '').split(',')[0].strip().lower()
-    match = re.match(r'(winter|spring|summer|fall|autumn)\s+(\d{4})', epoch)
-    if match:
-        try:
-            return int(datetime.datetime(
-                int(match.group(2)), _SEASONS[match.group(1)], 15).timestamp())
-        except (ValueError, OSError):
-            return None
-    return None
-
-
-def season_label(timestamp):
-    """"Summer 2018" when a watch time is `_watched_at`'s stand-in for a bare Epoch.
-
-    Nobody wrote that day down, so it must not be shown as one. A film really
-    finished on the 15th of a season's month reads as its season too: vaguer,
-    never wrong.
-    """
-    if not timestamp:
-        return None
-    when = datetime.datetime.fromtimestamp(timestamp)
-    if (when.day, when.hour, when.minute, when.second) != (15, 0, 0, 0):
-        return None
-    for season, month in _SEASONS.items():
-        if month == when.month:
-            return f'{season.capitalize()} {when.year}'
-    return None
+    seasons = [(int(datetime.datetime(int(year), _SEASONS[season.lower()], 15).timestamp()),
+                f'{season.capitalize()} {year}')
+               for season, year in re.findall(
+                   r'(?i)(winter|spring|summer|fall|autumn)\s+((?:19[7-9]|20\d)\d)',
+                   str(entry.get('Epoch') or ''))]
+    return max(seasons, default=(None, None))
 
 
 def _parse_frontmatter(text):
@@ -309,7 +293,7 @@ def read_vault(path=None, media_type=None, status='Finished', overrides=None):
         group = groups.setdefault((key, name.lower()), {
             'title': name, 'notes': [], 'tiers': [], 'media_type': key,
             'asserted_year': override.get('year') or asserted_year,
-            'watch_year': None, 'watched_at': None, 'epoch': fields.get('Epoch'),
+            'watch_year': None, 'watched_at': None, 'watched_season': None, 'epoch': fields.get('Epoch'),
             'override': override,
         })
         group['notes'].append(note.stem)
@@ -319,12 +303,12 @@ def read_vault(path=None, media_type=None, status='Finished', overrides=None):
         if tier:
             group['tiers'].append(tier)
         group['asserted_year'] = group['asserted_year'] or asserted_year
-        for field, value in (('watch_year', _watch_year(fields)),
-                             ('watched_at', _watched_at(fields))):
-            if value and value > (group[field] or 0):
-                group[field] = value
-                if field == 'watch_year':
-                    group['epoch'] = fields.get('Epoch')
+        year = _watch_year(fields)
+        if year and year > (group['watch_year'] or 0):
+            group['watch_year'], group['epoch'] = year, fields.get('Epoch')
+        watched_at, season = _watched_at(fields)
+        if watched_at and watched_at > (group['watched_at'] or 0):
+            group['watched_at'], group['watched_season'] = watched_at, season
 
     entries = []
     for group in groups.values():
@@ -350,6 +334,7 @@ def read_vault(path=None, media_type=None, status='Finished', overrides=None):
             'tier': tier,
             'watch_year': group['watch_year'],
             'watched_at': group['watched_at'],
+            'watched_season': group['watched_season'],
             'epoch': group['epoch'],
         })
 

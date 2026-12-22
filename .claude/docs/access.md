@@ -26,7 +26,7 @@ was stopping them.
   checked for GET and HEAD only.
 - **The guard runs before the example-library 409**, so a stranger hears "read
   only" and never gets told how to start a library on my server.
-- **`notes` and `watched_season` are stripped for strangers** everywhere an item is serialised, and
+- **`notes`, `watched_season` and `watch_logged` are stripped for strangers** everywhere an item is serialised, and
   the "on disk" badge (`?ownership=1`) is only looked up for a peer.
 
 ## Judged on the TCP peer, never a header

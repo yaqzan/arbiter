@@ -68,11 +68,17 @@ library page). `_EXPECTED_KIND` fences a Film note off a series and vice versa,
 but lists no kind for documentaries (a nature series and a feature documentary
 are both valid answers there).
 
+**The log's watch date beats Plex's, even when Plex's is later** (the owner,
+2026-12-22). Plex stamps the moment a title was ticked watched, so batches of old
+films all claimed one evening: 129 titles were wrong. The log import sets
+`items.watch_logged`, and a Plex import then leaves the date alone. Accepted cost: a
+rewatch that isn't logged doesn't show.
+
 **A note with only an `Epoch` ("Summer 2018") has no real watch date.** The importer
-stores the middle of that season so sorting works, and `obsidian.season_label` spots
-those stand-ins (midnight on the 15th of the season's month) so `serialize` can send
-`watched_season`. Pages show that instead, through `format.watchedOn`: never print
-`last_watched_at` directly, or season-only titles claim a day nobody wrote down.
+stores the label in `watched_season` (the latest, if several are listed) and the middle
+of that season in `last_watched_at` for sorting. Pages print dates through
+`format.watched` and release years through `format.released`, which say "Watched" and
+"Released": never print `last_watched_at` or a bare year beside a watch date.
 
 ## Metadata: Plex's metadata provider, no TMDB key needed
 
