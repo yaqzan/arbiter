@@ -72,7 +72,7 @@ are both valid answers there).
 2026-12-22). Plex stamps the moment a title was ticked watched, so batches of old
 films all claimed one evening: 129 titles were wrong. The log import sets
 `items.watch_logged`, and a Plex import then leaves the date alone. Accepted cost: a
-rewatch that isn't logged doesn't show.
+rewatch that isn't logged doesn't show. A season still marked `Current` doesn't count either (his call).
 
 **A note with only an `Epoch` ("Summer 2018") has no real watch date.** The importer
 stores the label in `watched_season` (the latest, if several are listed) and the middle
