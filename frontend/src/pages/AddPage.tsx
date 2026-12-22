@@ -1,14 +1,18 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../api'
 import type { ContestContext } from '../App'
 import type { SearchResult } from '../types'
+import { plural, shortDate } from '../format'
 import Poster from '../components/Poster'
 
 interface ImportEvent { stage: string; done?: number; total?: number; result?: any; error?: string }
 
 export default function AddPage({ ctx }: { ctx: ContestContext }) {
-  const [query, setQuery] = useState('')
-  const [results, setResults] = useState<SearchResult[]>([])
+  const [params, setParams] = useSearchParams()
+  const asked = params.get('q') ?? ''
+  const [query, setQuery] = useState(asked)
+  const [results, setResults] = useState<SearchResult[] | null>(null)
   const [searching, setSearching] = useState(false)
   const [searchError, setSearchError] = useState<string | null>(null)
 
@@ -16,29 +20,34 @@ export default function AddPage({ ctx }: { ctx: ContestContext }) {
   const [progress, setProgress] = useState<ImportEvent | null>(null)
   const [importResult, setImportResult] = useState<any>(null)
 
-  useEffect(() => { void api.importStatus().then(setStatus).catch(() => {}) }, [])
+  const readStatus = useCallback(() => {
+    void api.importStatus().then(setStatus).catch(() => {})
+  }, [])
+  useEffect(readStatus, [readStatus])
 
-  const runSearch = async (event: React.FormEvent) => {
-    event.preventDefault()
-    if (!query.trim()) return
-    setSearching(true)
+  // The search lives in the address, so the header's box and this one are the same.
+  useEffect(() => {
+    setQuery(asked)
+    setResults(null)
     setSearchError(null)
-    try {
-      setResults((await api.search(query)).results)
-    } catch (err) {
-      setSearchError(String(err))
-    } finally {
-      setSearching(false)
-    }
-  }
+    if (!asked.trim()) return undefined
+    let live = true
+    setSearching(true)
+    api.search(asked)
+      .then((data) => { if (live) setResults(data.results) })
+      .catch((err) => { if (live) setSearchError(String(err)) })
+      .finally(() => { if (live) setSearching(false) })
+    return () => { live = false; setSearching(false) }
+  }, [asked])
 
   const add = async (result: SearchResult, watched: boolean) => {
-    const { item } = await api.addItem({
-      guid: result.guid, media_type: result.media_type, watched,
-    })
-    setResults((current) => current.map((r) =>
-      r.guid === result.guid ? { ...r, existing_id: item.id } : r))
-    await ctx.refreshTypes()
+    setSearchError(null)
+    try {
+      const { item } = await api.addItem({ guid: result.guid, media_type: result.media_type, watched })
+      setResults((current) => current?.map((r) =>
+        r.guid === result.guid ? { ...r, existing_id: item.id } : r) ?? null)
+      await ctx.refresh()
+    } catch (err) { setSearchError(String(err)) }
   }
 
   const runImport = (dryRun: boolean) => {
@@ -48,147 +57,108 @@ export default function AddPage({ ctx }: { ctx: ContestContext }) {
       if (event.stage === 'done') {
         setProgress(null)
         setImportResult(event.result)
-        void ctx.refreshTypes()
-        void api.importStatus().then(setStatus).catch(() => {})
-      } else if (event.stage === 'error') {
-        setProgress({ stage: 'error', error: event.error })
-      } else {
-        setProgress(event)
-      }
+        void ctx.refresh()
+        readStatus()
+      } else setProgress(event)
     }, dryRun)
   }
+  const importing = !!progress && progress.stage !== 'error'
+
+  const label = (key: string) => ctx.types.find((type) => type.key === key)?.label ?? key
 
   return (
-    <div className="page">
-      <div className="page-head">
-        <h1>Add titles</h1>
-        <p className="muted">
-          Two ways in: pull everything you've watched out of Plex, or search for
-          anything else — the cinema, a friend's account, years ago.
-        </p>
-      </div>
+    <div className="page add-page">
+      <h1>Add titles</h1>
 
-      <section className="panel">
-        <h2>Import from Plex</h2>
-        <p className="muted">
-          Reads Plex's own watch ledger. It is keyed by global GUID rather than by
-          library id, so it survives a library being removed or a machine migration —
-          which is why this works even when Plex reports no libraries at all.
-          Episodes roll up to their show.
-        </p>
-
-        {status && (
-          <ul className="facts">
-            <li>Plex database: <strong>{status.plex_db_present ? 'found' : 'missing'}</strong></li>
-            <li>Plex token: <strong>{status.plex_token ? 'ok' : 'missing'}</strong></li>
-            <li>Last import: <strong>
-              {status.last_plex_import
-                ? new Date(status.last_plex_import * 1000).toLocaleString()
-                : 'never'}
-            </strong></li>
-            <li>Radarr/Sonarr: <strong>
-              {Object.entries(status.arr ?? status.mediastack ?? {})
-                .map(([k, v]) => `${k} ${v ? 'up' : 'off'}`).join(', ')}
-            </strong> <span className="muted">(optional — adds an "on disk" badge)</span></li>
-          </ul>
-        )}
-
-        <div className="row-actions">
-          <button className="primary" disabled={!!progress} onClick={() => runImport(false)}>
-            {progress ? 'Importing…' : 'Import watched titles'}
-          </button>
-          <button className="ghost" disabled={!!progress} onClick={() => runImport(true)}>
-            Dry run
-          </button>
-        </div>
-
-        {progress && (
-          <div className="progress">
-            <div className="progress-label">
-              {progress.stage}
-              {progress.total ? ` — ${progress.done}/${progress.total}` : '…'}
-            </div>
-            {progress.total ? (
-              <div className="gauge">
-                <span style={{ width: `${(100 * (progress.done ?? 0)) / progress.total}%` }} />
-              </div>
-            ) : null}
-            {progress.error && <div className="flash is-error">{progress.error}</div>}
-          </div>
-        )}
-
-        {importResult && (
-          <div className="import-result">
-            <p>
-              <strong>{importResult.ledger_rows}</strong> watch rows →
-              {' '}<strong>{importResult.resolved_titles}</strong> titles
-              {importResult.unresolved > 0 && ` (${importResult.unresolved} unresolved)`}
-            </p>
-            <p className="muted">
-              {importResult.movies} watched films · {importResult.episodes} episodes
-              rolled up to {importResult.shows} shows
-            </p>
-            {importResult.dry_run ? (
-              <p><em>Dry run — nothing was written.</em></p>
-            ) : (
-              <p>
-                created <strong>{importResult.created}</strong> ·
-                {' '}updated <strong>{importResult.updated}</strong> ·
-                {' '}unchanged <strong>{importResult.unchanged}</strong>
-              </p>
-            )}
-            <div className="chips">
-              {Object.entries(importResult.by_type ?? {}).map(([key, count]) => (
-                <span className="pill" key={key}>{key}: {String(count)}</span>
-              ))}
-            </div>
-          </div>
-        )}
-      </section>
-
-      <section className="panel">
-        <h2>Search</h2>
-        <form className="row-actions" onSubmit={runSearch}>
-          <input
-            className="search"
-            placeholder="Title…"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-          <button className="primary" type="submit" disabled={searching}>
+      <section>
+        <h2>Look one up</h2>
+        <form className="row" onSubmit={(event) => {
+          event.preventDefault()
+          setParams(query.trim() ? { q: query.trim() } : {})
+        }}>
+          <input type="search" aria-label="Title" placeholder="Title" value={query}
+            onChange={(event) => setQuery(event.target.value)} />
+          <button className="button" type="submit" disabled={searching}>
             {searching ? 'Searching…' : 'Search'}
           </button>
         </form>
-        {searchError && <div className="flash is-error">{searchError}</div>}
+        {searchError && <p className="note is-error" role="alert">{searchError}</p>}
+        {results && !results.length && <p className="soft">Plex has nothing called that.</p>}
 
-        <ul className="search-results">
-          {results.map((result) => (
-            <li key={result.guid} className="search-row">
-              <Poster item={{ title: result.title, poster_url: result.poster_url }} size="row" />
-              <div className="search-main">
-                <div className="search-title">
-                  {result.title} <span className="muted">{result.year ?? ''}</span>
-                  <span className="pill">{result.media_type}</span>
-                </div>
-                <div className="muted search-summary">{result.summary}</div>
+        <ul className="rows">
+          {results?.map((result) => (
+            <li key={result.guid}>
+              <div className="row-title">
+                <Poster item={result} size="chip" />
+                <span>
+                  {result.title}
+                  <span className="soft">
+                    {[result.year, label(result.media_type), result.studio].filter(Boolean).join(' · ')}
+                  </span>
+                </span>
               </div>
-              <div className="row-actions">
-                {result.existing_id ? (
-                  <span className="pill pill-ok">in library</span>
-                ) : (
-                  <>
-                    <button className="primary sm" onClick={() => void add(result, true)}>
-                      Add as watched
-                    </button>
-                    <button className="ghost sm" onClick={() => void add(result, false)}>
-                      Add
-                    </button>
-                  </>
-                )}
-              </div>
+              {result.existing_id ? (
+                ctx.arrivals.some((item) => item.id === result.existing_id)
+                  ? <Link className="button" to={`/new?title=${result.existing_id}`}>Place it</Link>
+                  : <Link className="button is-quiet"
+                      to={`/library?type=${result.media_type}`}>In the library</Link>
+              ) : (
+                <span className="row">
+                  <button type="button" className="button" onClick={() => void add(result, true)}>
+                    I've seen it
+                  </button>
+                  <button type="button" className="button is-quiet" onClick={() => void add(result, false)}>
+                    Add for later
+                  </button>
+                </span>
+              )}
             </li>
           ))}
         </ul>
+      </section>
+
+      <section>
+        <h2>Import from Plex</h2>
+        <p className="soft">
+          Brings in everything Plex says you've watched. Episodes count towards their show, and a
+          tier you've set is never changed.
+          {status?.last_plex_import ? ` Last run ${shortDate(status.last_plex_import)}.` : ''}
+        </p>
+        {status && !status.plex_db_present && (
+          <p className="note is-error">Plex's database wasn't found. Set ARBITER_PLEX_DB.</p>
+        )}
+        {status && !status.plex_token && (
+          <p className="note is-error">No Plex token found. Set ARBITER_PLEX_TOKEN.</p>
+        )}
+        <p className="row">
+          <button type="button" className="button" disabled={importing} onClick={() => runImport(false)}>
+            {importing ? 'Importing…' : 'Import'}
+          </button>
+          <button type="button" className="button is-quiet" disabled={importing}
+            onClick={() => runImport(true)}>See what it would add</button>
+        </p>
+
+        {progress && (progress.error ? <p className="note is-error" role="alert">{progress.error}</p> : (
+          <div role="status">
+            {progress.stage}{progress.total ? `, ${progress.done} of ${progress.total}` : '…'}
+            {progress.total ? (
+              <span className="gauge">
+                <span style={{ width: `${(100 * (progress.done ?? 0)) / progress.total}%` }} />
+              </span>
+            ) : null}
+          </div>
+        ))}
+
+        {importResult && (
+          <p className="note">
+            {importResult.dry_run
+              ? `Plex has ${plural(importResult.resolved_titles, 'watched title')}. Nothing was saved.`
+              : `${importResult.created} added, ${importResult.updated} updated, ${importResult.unchanged} unchanged.`}
+            {importResult.unresolved > 0 && ` ${importResult.unresolved} couldn't be identified.`}{' '}
+            {Object.entries(importResult.by_type ?? {})
+              .map(([key, count]) => `${label(key)} ${count}`).join(', ')}
+          </p>
+        )}
       </section>
     </div>
   )

@@ -26,8 +26,9 @@ deliberate: the cloudflared tunnel is still named `curator`, and
   server.ps1 needs no `--host`: the launch line stays as it is. Never add
   `ARBITER_OPEN` to it. If Tailscale is not up when the service starts, the tailnet
   bind is skipped until the next restart.
-- After a change: `npm --prefix frontend run build` for the SPA (served from disk),
-  restart `arbiter-api` for Python. Check `/api/health`: `authed` is false on
+- After a change: `npm --prefix frontend run build` for the SPA (served from
+  disk, so it is live at once; to try a build first use `npx vite build --outDir`),
+  restart `arbiter-api` for Python, before the build when a page needs a new route. Check `/api/health`: `authed` is false on
   `http://127.0.0.1:5002` and the public hostname, true on the tailnet address, and a
   PATCH through the public hostname must 403.
 - Settings in the gitignored root `.env` (public origin, Obsidian vault path).

@@ -1,43 +1,43 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactElement } from 'react'
-import { NavLink, Navigate, Route, Routes, useSearchParams } from 'react-router-dom'
+import { Link, NavLink, Navigate, Route, Routes, useLocation, useSearchParams } from 'react-router-dom'
 import { api } from './api'
-import type { MediaTypeInfo } from './types'
+import type { Item, MediaTypeInfo } from './types'
+import { useTheme } from './theme'
+import FindBox from './components/FindBox'
+import WallPage from './pages/WallPage'
+import ArrivalsPage from './pages/ArrivalsPage'
 import RankPage from './pages/RankPage'
-import LeaderboardPage from './pages/LeaderboardPage'
 import LibraryPage from './pages/LibraryPage'
-import ReviewPage from './pages/ReviewPage'
 import AddPage from './pages/AddPage'
 import HistoryPage from './pages/HistoryPage'
 
 export interface ContestContext {
   types: MediaTypeInfo[]
   active: MediaTypeInfo
-  setActive: (key: string) => void
-  refreshTypes: () => Promise<void>
+  /** New titles still to be placed, every contest. Always empty for a visitor. */
+  arrivals: Item[]
+  /** Re-reads the contests' progress and the arrivals. Call it after any change. */
+  refresh: () => Promise<void>
   /** Whether this visitor can change anything. The server decides (a tailnet
    *  peer, see arbiter/auth.py) and enforces it; this only hides the controls. */
   canEdit: boolean
 }
 
-// `owner`: pages that exist only to change things. A visitor never sees them.
-const NAV = [
-  { to: '/rank', label: 'Rank', owner: true },
-  { to: '/leaderboard', label: 'Leaderboard', owner: false },
-  { to: '/review', label: 'Review', owner: false },
-  { to: '/history', label: 'History', owner: false },
-  { to: '/library', label: 'Library', owner: false },
-  { to: '/add', label: 'Add', owner: true },
-]
+/** Pages that keep their place when you switch contest. The rest go to the Wall. */
+const PER_CONTEST = ['/rank', '/history', '/library']
 
 export default function App() {
   const [types, setTypes] = useState<MediaTypeInfo[]>([])
+  const [arrivals, setArrivals] = useState<Item[]>([])
   const [error, setError] = useState<string | null>(null)
   const [example, setExample] = useState(false)
   // null until health answers, so the page never draws edit controls it then
   // has to take away. Anything but an explicit `authed: true` is a visitor.
   const [canEdit, setCanEdit] = useState<boolean | null>(null)
-  const [params, setParams] = useSearchParams()
+  const [params] = useSearchParams()
+  const { pathname } = useLocation()
+  const { dark, toggle } = useTheme()
 
   useEffect(() => {
     api.health()
@@ -45,16 +45,21 @@ export default function App() {
       .catch(() => setCanEdit(false))
   }, [])
 
-  const refreshTypes = useCallback(async () => {
+  const refresh = useCallback(async () => {
     try {
-      setTypes((await api.types()).types)
+      const [registry, fresh] = await Promise.all([
+        api.types(),
+        canEdit ? api.arrivals().catch(() => ({ items: [] })) : { items: [] },
+      ])
+      setTypes(registry.types)
+      setArrivals(fresh.items)
       setError(null)
     } catch (err) {
       setError(String(err))
     }
-  }, [])
+  }, [canEdit])
 
-  useEffect(() => { void refreshTypes() }, [refreshTypes])
+  useEffect(() => { if (canEdit !== null) void refresh() }, [canEdit, refresh])
 
   const activeKey = params.get('type') ?? types[0]?.key ?? 'movie'
   const active = useMemo(
@@ -62,93 +67,124 @@ export default function App() {
     [types, activeKey],
   )
 
-  const setActive = useCallback((key: string) => {
-    const next = new URLSearchParams(params)
-    next.set('type', key)
-    setParams(next, { replace: true })
-  }, [params, setParams])
-
-  if (error) {
+  if (error && !active) {
     return (
-      <div className="boot-error">
+      <div className="boot">
         <h1>Arbiter</h1>
-        <p>Can't reach the API.</p>
+        <p>Can't reach the server.</p>
         <code>{error}</code>
-        <p className="muted">Start it with <code>python -m arbiter serve</code>.</p>
+        <p className="soft">Start it with <code>python -m arbiter serve</code>.</p>
       </div>
     )
   }
   if (!active || canEdit === null) return <div className="boot">Loading…</div>
 
-  const context: ContestContext = { types, active, setActive, refreshTypes, canEdit }
-  const home = `/${canEdit ? 'rank' : 'leaderboard'}?type=${active.key}`
+  const ctx: ContestContext = { types, active, arrivals, refresh, canEdit }
+  const home = `/?type=${active.key}`
   const ownerOnly = (element: ReactElement) =>
     canEdit ? element : <Navigate to={home} replace />
+  const contestPage = PER_CONTEST.includes(pathname) ? pathname : '/'
+  const contestShown = pathname === '/' || PER_CONTEST.includes(pathname)
 
   return (
     <div className="app">
       <header className="topbar">
-        <div className="brand">
-          <span className="brand-mark">◆</span>
-          <span className="brand-name">Arbiter</span>
-          {!canEdit && <span className="read-only-mark muted">read only</span>}
-        </div>
+        <Link className="brand" to={home}>Arbiter</Link>
+        {!canEdit && <span className="soft">read only</span>}
 
-        {/* The contest strip. Two titles in different contests never meet, so
-            which tab you are on is the single most load-bearing piece of state
-            on the page — it stays visible everywhere. */}
-        <nav className="type-strip" aria-label="Media type">
+        {/* Titles in different contests never meet, so which one you are in is the
+            most important piece of state on the page: it stays visible everywhere. */}
+        <nav className="contests" aria-label="Contest">
           {types.map((type) => (
-            <button
+            <Link
               key={type.key}
-              className={`type-tab${type.key === active.key ? ' is-active' : ''}`}
-              onClick={() => setActive(type.key)}
-              title={`${type.stats.total} titles · ${type.stats.rounds} rounds`}
+              to={`${contestPage}?type=${type.key}`}
+              aria-current={contestShown && type.key === active.key ? 'true' : undefined}
             >
-              <span className="type-icon">{type.icon}</span>
-              <span>{type.label}</span>
-              <span className="type-count">{type.stats.total}</span>
-              {type.stats.contested_confident > 0 && (
-                <span className="type-flag" title="contested — score has left its filed tier">
-                  {type.stats.contested_confident}
-                </span>
-              )}
-            </button>
+              {type.label}
+            </Link>
           ))}
         </nav>
 
-        <nav className="page-nav" aria-label="Sections">
-          {NAV.filter((entry) => canEdit || !entry.owner).map((entry) => (
-            <NavLink
-              key={entry.to}
-              to={`${entry.to}?type=${active.key}`}
-              className={({ isActive }) => `page-link${isActive ? ' is-active' : ''}`}
-            >
-              {entry.label}
-            </NavLink>
-          ))}
-        </nav>
+        <div className="tools">
+          <FindBox types={types} canEdit={canEdit} />
+          {canEdit && (
+            <>
+              {arrivals.length > 0 && (
+                <NavLink className="button is-quiet" to={`/new?type=${active.key}`}>
+                  New <span className="count">{arrivals.length}</span>
+                </NavLink>
+              )}
+              <NavLink className="button" to={`/rank?type=${active.key}`}>Rank</NavLink>
+            </>
+          )}
+          <MoreMenu type={active.key} canEdit={canEdit} />
+          <button type="button" className="icon-button" role="switch" aria-checked={dark}
+            aria-label="Dark mode" title={dark ? 'Switch to light' : 'Switch to dark'}
+            onClick={toggle}>
+            {dark ? <Moon /> : <Sun />}
+          </button>
+        </div>
       </header>
 
       {example && (
-        <div className="flash">
+        <p className="note">
           This is the example library, and it is read only. Run{' '}
           <code>python -m arbiter init</code> on the server to start your own.
-        </div>
+        </p>
       )}
+      {error && <p className="note is-error" role="alert">{error}</p>}
 
-      <main className="content">
+      <main>
         <Routes>
-          <Route path="/" element={<Navigate to={home} replace />} />
-          <Route path="/rank" element={ownerOnly(<RankPage ctx={context} />)} />
-          <Route path="/leaderboard" element={<LeaderboardPage ctx={context} />} />
-          <Route path="/review" element={<ReviewPage ctx={context} />} />
-          <Route path="/history" element={<HistoryPage ctx={context} />} />
-          <Route path="/library" element={<LibraryPage ctx={context} />} />
-          <Route path="/add" element={ownerOnly(<AddPage ctx={context} />)} />
+          <Route path="/" element={<WallPage ctx={ctx} />} />
+          <Route path="/new" element={ownerOnly(<ArrivalsPage ctx={ctx} />)} />
+          <Route path="/rank" element={ownerOnly(<RankPage ctx={ctx} />)} />
+          <Route path="/history" element={<HistoryPage ctx={ctx} />} />
+          <Route path="/library" element={<LibraryPage ctx={ctx} />} />
+          <Route path="/add" element={ownerOnly(<AddPage ctx={ctx} />)} />
+          {/* The old Leaderboard and Review pages are both the Wall now. */}
           <Route path="*" element={<Navigate to={home} replace />} />
         </Routes>
       </main>
     </div>
   )
 }
+
+function MoreMenu({ type, canEdit }: { type: string; canEdit: boolean }) {
+  const [open, setOpen] = useState(false)
+  const box = useRef<HTMLDivElement>(null)
+  const close = () => setOpen(false)
+  return (
+    <div
+      ref={box}
+      className="more"
+      onBlur={(event) => { if (!box.current?.contains(event.relatedTarget)) close() }}
+      onKeyDown={(event) => { if (event.key === 'Escape') close() }}
+    >
+      <button type="button" className="button is-quiet" aria-expanded={open}
+        onClick={() => setOpen(!open)}>More</button>
+      {open && (
+        <div className="more-list">
+          <Link to={`/library?type=${type}`} onClick={close}>All titles</Link>
+          <Link to={`/history?type=${type}`} onClick={close}>Past rounds</Link>
+          {canEdit && <Link to={`/add?type=${type}`} onClick={close}>Add titles</Link>}
+        </div>
+      )}
+    </div>
+  )
+}
+
+const Moon = () => (
+  <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
+    <path d="M15.5 11.2A7 7 0 0 1 6.8 2.5a7 7 0 1 0 8.7 8.7Z" fill="currentColor" />
+  </svg>
+)
+
+const Sun = () => (
+  <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
+    <circle cx="9" cy="9" r="3.6" fill="currentColor" />
+    <path d="M9 0.8V3.2M9 14.8V17.2M0.8 9H3.2M14.8 9H17.2M3.2 3.2L4.9 4.9M13.1 13.1L14.8 14.8M14.8 3.2L13.1 4.9M4.9 13.1L3.2 14.8"
+      stroke="currentColor" strokeWidth="1.7" />
+  </svg>
+)

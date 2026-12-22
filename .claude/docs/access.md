@@ -13,7 +13,7 @@ was stopping them.
 | Open to anyone (GET only) | Needs a tailnet peer address |
 |---|---|
 | `/api/health` (carries `authed`) | every POST/PUT/PATCH/DELETE on `/api` |
-| `/api/types` | `/api/rank/set`: the rating surface, only there to be answered |
+| `/api/types` | `/api/rank/set`, `arrivals`, `anchors`: the rating surface, only there to be answered |
 | `/api/items`, `/api/items/<id>` (without `notes`) | `/api/search`: spends my Plex token on the caller's behalf |
 | `/api/rank/stats`, `leaderboard`, `review`, `history` | `/api/import/status`: names a path on this machine |
 | the SPA's HTML/JS/CSS (posters load from Plex's CDN) | any `/api` path not on the public list |
@@ -65,9 +65,9 @@ address is printed and nowhere else; it stays off the public API.
 ## Frontend
 
 `App.tsx` reads `authed` from `/api/health` once. Anything but `authed: true` is a
-visitor: Rank and Add leave the nav (their routes redirect to the leaderboard),
-tier pickers render disabled, and the library, review and history actions are
-hidden. There's a small "read only" mark by the logo and nothing else: no lock
+visitor: New, Rank and Add leave the nav (their routes redirect to the Wall), tiers
+show as text, and every change button is hidden. The pages never show a visitor when
+something was watched, though `/api/items` still sends it. There's a small "read only" mark by the logo and nothing else: no lock
 screen, no passphrase, no copy explaining the tailnet. The server enforces all of
 this; the frontend only hides controls that would 403.
 

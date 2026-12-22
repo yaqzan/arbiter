@@ -1,5 +1,5 @@
 import type {
-  ContestStats, Item, MediaTypeInfo, RankSet, RoundSummary, SearchResult,
+  Anchors, ContestStats, Item, MediaTypeInfo, RankSet, RoundSummary, SearchResult,
 } from './types'
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -76,19 +76,31 @@ export const api = {
       body: JSON.stringify({ type, tiers }),
     }),
 
-  undoRound: (type: string) =>
+  /** New titles nobody has compared yet, every contest, newest watched first. */
+  arrivals: () => request<{ items: Item[] }>('/api/rank/arrivals'),
+
+  anchors: (itemId: number) => request<Anchors>(`/api/rank/anchors?item=${itemId}`),
+
+  /** Where one new title goes: its neighbours, or the one it is level with. */
+  place: (body: {
+    item_id: number; above_id?: number; below_id?: number; level_id?: number; tier?: number
+  }) =>
+    request<{ set_id: number; media_type: string }>('/api/rank/place', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  /** Give `setId` to undo that round only; refused if it is not the latest. */
+  undoRound: (type: string, setId?: number) =>
     request<{ undone_set: number; stats: ContestStats }>('/api/rank/undo', {
       method: 'POST',
-      body: JSON.stringify({ type }),
+      body: JSON.stringify({ type, set_id: setId }),
     }),
 
   stats: (type: string) => request<ContestStats>(`/api/rank/stats?type=${type}`),
 
   leaderboard: (type: string) =>
     request<{ items: Item[] }>(`/api/rank/leaderboard?type=${type}`),
-
-  review: (type: string, gate = true) =>
-    request<{ items: Item[] }>(`/api/rank/review?type=${type}${gate ? '' : '&gate=0'}`),
 
   history: (type: string) =>
     request<{ rounds: RoundSummary[] }>(`/api/rank/history?type=${type}`),

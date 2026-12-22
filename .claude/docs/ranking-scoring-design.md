@@ -83,6 +83,37 @@ fill a phone screen; tap-to-place already covers touch. HTML5
 `dragstart`/`dragover` isn't used: it can't express "onto = tie, between = rank",
 which needs the live pointer against a row's own rectangle.
 
+Touch has no Shift key, so the rail also has a "Tie next with X" button. It names
+the title it will tie with, which is why it may join the last placed one when
+Shift-click must not.
+
+## Placing one new title
+
+The New arrivals page (`/new`) slots one title into a ladder of up to five landmarks
+(`scorer.select_anchors`). `ranking.place_item` stores only the title against its
+immediate neighbours, or one tie, under a `rank_sets` row with `placed_id` set.
+`load_observations` hands those rows to the fit as plain pairs and counts the round
+for the placed title only.
+
+**Never store it as a full round of six.** The ladder's own order came from the
+scores, so it would feed the fit its own output as evidence. Rows for the further
+rungs repeat the same judgement: the whole ladder as duels carries 1.11-1.14 of
+information where the exact figure is about 0.57 (measured on five real rungs).
+Neighbours only carries about 0.41, so it errs towards less certain.
+
+A title that already has comparisons is refused, which is also what stops a double
+submit. The tier is saved in the same transaction; a filed tier stays unless you
+change it, and the page says when the spot reads differently. An arrival is a
+watched, never-compared title added more than a day after the library's first one.
+
+## The Wall is the leaderboard and the review queue
+
+Shelves are filed tiers; the number on a poster is its place in the whole contest by
+score, so a 4 that outscores a 5 shows it. Never-compared titles are unnumbered
+spines (posters when the whole contest is uncompared). Only confidently contested
+titles are flagged; the close calls sit behind a link because they are mostly noise.
+"Keep" lasts for the visit: a stored dismissal would hide a real finding forever.
+
 ## Submission is an event consequence, never a render effect
 
 `RankPage.place()` and the drop handler both call `commit()` directly, guarded by

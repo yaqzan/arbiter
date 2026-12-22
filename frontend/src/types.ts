@@ -66,7 +66,6 @@ export interface Item {
   archived: boolean
   ownership?: { owned: boolean; app: string; quality?: string } | null
   history?: MatchRow[]
-  drift?: number
 }
 
 export interface MatchRow {
@@ -90,6 +89,14 @@ export interface RankSet {
   items: Item[]
 }
 
+/** The ladder for placing one title, best first. */
+export interface Anchors {
+  item: Item
+  anchors: Item[]
+  /** Tier each gap reads as: above the first rung ... below the last. */
+  gap_tiers: number[]
+}
+
 export interface SearchResult {
   guid: string
   rating_key: string
@@ -108,6 +115,8 @@ export interface RoundSummary {
   set_id: number
   created_at: number
   size: number
+  /** Set when this was one new title being placed, not a full ordering. */
+  placed_id: number | null
   ordering: (Pick<Item, 'id' | 'title' | 'year' | 'poster_url' | 'tier' | 'elo_score'> | null)[][]
   upsets: {
     match_id: number

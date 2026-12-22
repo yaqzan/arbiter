@@ -127,8 +127,8 @@ show, and its tier is the average of the seasons.
 
 ### 3. Add titles by hand
 
-Anything you watched somewhere else goes in from the **Add** page: search, pick the
-right one, optionally give it a tier. The same thing from the command line:
+Anything you watched somewhere else goes in from the **Add titles** page: search
+and pick the right one. The same thing from the command line:
 
 ```powershell
 python -m arbiter search "the wire"
@@ -166,12 +166,14 @@ nothing else changes.
 
 | Page | What it's for |
 |---|---|
+| **The wall** | Home. Every title in a contest on five shelves, one per tier, numbered by score. Titles you haven't compared yet are spines. Anything whose score has moved out of its tier is flagged at the top; nothing changes on its own. Click a title to see its score and history, or change its tier or contest. |
+| **New** | Titles that came in since you set up, one at a time: pick where each goes among five you already know. |
 | **Rank** | Order six. Click to place, `Shift`/`Ctrl`+click to tie, drag to put a card exactly where you want it, `⌫` takes one back, `S` skips, `Z` undoes the round. It submits when the last card lands. |
-| **Leaderboard** | Standings for one contest, with each score's uncertainty and round count. |
-| **Review** | Titles whose score has moved out of the tier you gave them. Worth a look; nothing changes on its own. |
-| **History** | Every round, in the order you gave it. Fix a mis-click here and the scores update. |
-| **Library** | Browse, filter, set tiers, move a title to another contest, archive. |
-| **Add** | Import from Plex, or search for anything else. |
+| **Past rounds** | Every round, in the order you gave it. Fix a mis-click here and the scores update. |
+| **All titles** | A plain list to filter, sort and set tiers in bulk. Archived titles are here too. |
+| **Add titles** | Import from Plex, or search for anything else. |
+
+It opens in dark mode; the button at the top right switches to light and remembers.
 
 The 1 to 5 **tier** is your starting guess and seeds the fit. Leaving it blank is
 fine: the title starts in the middle and the rounds decide where it ends up.
@@ -206,7 +208,7 @@ found it could also rank, re-tier and delete. Now the rule is simple:
   It never listens on every interface, so nothing on your LAN can connect. Opening
   the public hostname from a phone on your tailnet still counts as a visitor,
   because that traffic goes through Cloudflare.
-- **The page adapts.** A visitor gets no Rank or Add page and no edit buttons.
+- **The page adapts.** A visitor gets no New, Rank or Add page and no edit buttons.
   There's no login screen.
 - **No Tailscale on the machine?** Then nobody can change anything through the site,
   you included. Use `ARBITER_OPEN=1` for local work, and never set it on a server

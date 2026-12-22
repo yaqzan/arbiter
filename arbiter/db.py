@@ -24,7 +24,7 @@ from pathlib import Path
 
 from . import config
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 _local = threading.local()
 
@@ -94,7 +94,10 @@ CREATE TABLE IF NOT EXISTS rank_sets (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     media_type  TEXT    NOT NULL,
     size        INTEGER NOT NULL,
-    created_at  INTEGER NOT NULL
+    created_at  INTEGER NOT NULL,
+    -- Set when this was a one-title placement (New arrivals), not a full ordering.
+    -- Its rows are then only that title against its neighbours: ranking.place_item.
+    placed_id   INTEGER REFERENCES items(id) ON DELETE CASCADE
 );
 
 -- A ranking round is stored as EVERY pair in the set (C(n,2) rows) sharing one
@@ -218,6 +221,11 @@ def ensure_schema():
     conn = connect()
     with conn:
         conn.executescript(SCHEMA)
+        # A library from before schema 2 has rank_sets without `placed_id`.
+        columns = {r['name'] for r in conn.execute('PRAGMA table_info(rank_sets)')}
+        if 'placed_id' not in columns:
+            conn.execute('ALTER TABLE rank_sets ADD COLUMN placed_id INTEGER '
+                         'REFERENCES items(id) ON DELETE CASCADE')
         conn.execute('INSERT OR REPLACE INTO meta(key, value) VALUES (?, ?)',
                      ('schema_version', str(SCHEMA_VERSION)))
     return conn

@@ -503,6 +503,63 @@ def select_set(candidates, size=6, rng=None, boundary_bias=0.65, priority=None):
     return [pool[i] for i in chosen]
 
 
+# ── the ladder one new title is placed on ────────────────────────────────────
+
+# How far apart two rungs must be. Titles nobody has compared sit on exactly their
+# tier's seed, and showing two of those as better and worse would be made up.
+ANCHOR_MIN_GAP = 25.0
+# How far from the wanted height a rung may be before it is left out.
+ANCHOR_MAX_MISS = 75.0
+# A title with no rounds is only used when nothing compared sits near the height.
+ANCHOR_UNCOMPARED_COST = 40.0
+
+
+def select_anchors(candidates, tier=None, rng=None):
+    """Up to five landmarks, best first, for placing one title of `tier`.
+
+    A filed title gets rungs packed around its own tier plus one on each side, so
+    the click says where it sits among its peers. An untiered one gets rungs across
+    the scale. Fewer than five come back when the contest has no title at a height:
+    in a contest nobody has ranked, that is one rung per tier.
+    """
+    rng = rng or np.random.default_rng()
+    if tier:
+        seed = seed_elo(tier)
+        heights = [seed + d for d in (0.0, 100.0, -100.0, 35.0, -35.0)]
+    else:
+        # 865, not 900: a lower bottom rung keeps a gap that reads as a 2.
+        heights = [1200.0, 1060.0, 865.0, 1125.0, 1000.0]
+
+    pool = [c for c in candidates if c.get('tier') and c.get('elo_score') is not None]
+    chosen = []
+    for height in heights:
+        scored = []
+        for c in pool:
+            miss = abs(c['elo_score'] - height)
+            if miss > ANCHOR_MAX_MISS or any(
+                    abs(c['elo_score'] - a['elo_score']) < ANCHOR_MIN_GAP for a in chosen):
+                continue
+            scored.append((miss + (0.0 if c.get('elo_rounds') else ANCHOR_UNCOMPARED_COST), c))
+        if not scored:
+            continue
+        best = min(cost for cost, _ in scored)
+        near = [c for cost, c in scored if cost <= best + 12.0]
+        chosen.append(near[int(rng.integers(len(near)))])
+    return sorted(chosen, key=lambda c: -c['elo_score'])
+
+
+def landing_tiers(anchors):
+    """The tier each gap in a ladder reads as: above the first rung, between each
+    pair, below the last. One longer than `anchors`."""
+    scores = [float(a['elo_score']) for a in anchors]
+    if not scores:
+        return []
+    spots = ([scores[0] + TIER_HALF_WIDTH]
+             + [(hi + lo) / 2.0 for hi, lo in zip(scores, scores[1:])]
+             + [scores[-1] - TIER_HALF_WIDTH])
+    return [implied_tier(s) for s in spots]
+
+
 def _sigma_of(candidate):
     s = candidate.get('elo_sigma')
     if s is None:

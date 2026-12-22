@@ -4,137 +4,96 @@ import type { ContestContext } from '../App'
 import type { Item } from '../types'
 import Poster from '../components/Poster'
 import TierPicker from '../components/TierPicker'
+import TitleSheet from '../components/TitleSheet'
 
 const SORTS = [
-  { key: 'score', label: 'Score' },
   { key: 'title', label: 'Title' },
+  { key: 'score', label: 'Score' },
   { key: 'year', label: 'Year' },
   { key: 'recent', label: 'Last watched' },
-  { key: 'added', label: 'Added' },
-  { key: 'rounds', label: 'Least ranked' },
+  { key: 'added', label: 'Date added' },
+  { key: 'rounds', label: 'Least compared' },
 ]
 
+/** Every title in a contest as a plain list: for filing many at once, and the one
+ *  place archived titles can be found again. */
 export default function LibraryPage({ ctx }: { ctx: ContestContext }) {
-  const [items, setItems] = useState<Item[]>([])
-  const [total, setTotal] = useState(0)
+  const type = ctx.active.key
+  const [loaded, setLoaded] = useState<{ type: string; items: Item[] } | null>(null)
+  const [error, setError] = useState<string | null>(null)
   const [query, setQuery] = useState('')
-  const [sort, setSort] = useState('score')
-  const [showArchived, setShowArchived] = useState(false)
-  const [busy, setBusy] = useState(false)
-
-  const load = useCallback(async () => {
-    setBusy(true)
-    const data = await api.items({
-      type: ctx.active.key, q: query, sort,
-      archived: showArchived ? 1 : undefined, ownership: 1,
-    })
-    setItems(data.items)
-    setTotal(data.total)
-    setBusy(false)
-  }, [ctx.active.key, query, sort, showArchived])
+  const [sort, setSort] = useState('title')
+  const [archived, setArchived] = useState(false)
+  const [openId, setOpenId] = useState<number | null>(null)
+  const [version, setVersion] = useState(0)
 
   useEffect(() => {
-    const timer = window.setTimeout(() => { void load() }, query ? 250 : 0)
-    return () => window.clearTimeout(timer)
-  }, [load, query])
+    let live = true
+    const timer = window.setTimeout(() => {
+      api.items({ type, q: query.trim(), sort, archived: archived ? 1 : undefined, ownership: 1 })
+        .then((data) => { if (live) { setLoaded({ type, items: data.items }); setError(null) } })
+        .catch((err) => { if (live) setError(String(err)) })
+    }, query ? 200 : 0)
+    return () => { live = false; window.clearTimeout(timer) }
+  }, [type, query, sort, archived, version])
 
-  const patch = async (item: Item, changes: Partial<Item>) => {
-    await api.updateItem(item.id, changes)
-    await Promise.all([load(), ctx.refreshTypes()])
+  const reload = useCallback(() => setVersion((n) => n + 1), [])
+  const file = async (item: Item, tier: number | null) => {
+    try {
+      await api.updateItem(item.id, { tier })
+      reload()
+      await ctx.refresh()
+    } catch (err) { setError(String(err)) }
   }
+
+  const items = loaded?.type === type ? loaded.items : null
 
   return (
     <div className="page">
-      <div className="page-head">
-        <h1>{ctx.active.icon} {ctx.active.label} library</h1>
-        <p className="muted">
-          {total} titles. Metadata refreshes on every import; your tier, notes and
-          which contest a title belongs to never do.
-        </p>
-      </div>
-
+      <h1>All titles, {ctx.active.label}</h1>
       <div className="toolbar">
-        <input
-          className="search"
-          placeholder="Filter by title or studio…"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-        />
-        <div className="seg">
-          {SORTS.map((option) => (
-            <button
-              key={option.key}
-              className={`seg-btn${sort === option.key ? ' is-active' : ''}`}
-              onClick={() => setSort(option.key)}
-            >{option.label}</button>
-          ))}
-        </div>
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={showArchived}
-            onChange={(event) => setShowArchived(event.target.checked)}
-          />
-          Show archived
+        <input type="search" aria-label="Filter by title or studio" placeholder="Filter by title or studio"
+          value={query} onChange={(event) => setQuery(event.target.value)} />
+        <label>
+          <span className="soft">Sort by</span>
+          <select value={sort} onChange={(event) => setSort(event.target.value)}>
+            {SORTS.map((option) => <option key={option.key} value={option.key}>{option.label}</option>)}
+          </select>
         </label>
+        <label>
+          <input type="checkbox" checked={archived}
+            onChange={(event) => setArchived(event.target.checked)} />
+          Include archived
+        </label>
+        {items && <span className="soft">{items.length} shown</span>}
       </div>
+      {error && <p className="note is-error" role="alert">{error}</p>}
 
-      {busy && <div className="muted">Loading…</div>}
-
-      <div className="library-grid">
-        {items.map((item) => (
-          <article key={item.id} className={`lib-card${item.archived ? ' is-archived' : ''}`}>
-            <Poster item={item} size="card" />
-            <div className="lib-body">
-              <h3 className="lib-title">
-                {item.title} <span className="muted">{item.year ?? ''}</span>
-              </h3>
-              <div className="lib-meta muted">
-                {Math.round(item.elo_score ?? 0)} ±{Math.round(item.elo_sigma ?? 0)} ·
-                {' '}{item.elo_rounds} rounds
-                {item.episodes_watched > 0 && ` · ${item.episodes_watched} eps`}
-                {item.ownership?.owned && (
-                  <span className="pill pill-ok" title={`on disk (${item.ownership.app})`}>
-                    on disk
-                  </span>
-                )}
-              </div>
-
-              <TierPicker value={item.tier} compact
-                onChange={ctx.canEdit ? (tier) => void patch(item, { tier }) : undefined} />
-
-              {ctx.canEdit && <div className="lib-actions">
-                {/* Re-filing a title is a real move: its comparisons belonged to
-                    the old contest and would become cross-contest judgements, so
-                    the server drops them rather than letting them leak. */}
-                <select
-                  value={item.media_type}
-                  onChange={(event) => {
-                    if (!window.confirm(
-                      `Move "${item.title}" to ${event.target.value}?\n\n` +
-                      'Its comparison history belongs to the current contest and will be discarded.',
-                    )) return
-                    void patch(item, { media_type: event.target.value })
-                  }}
-                >
-                  {ctx.types.map((type) => (
-                    <option key={type.key} value={type.key}>{type.icon} {type.label}</option>
-                  ))}
-                </select>
-                <button className="ghost sm"
-                  onClick={() => void patch(item, { archived: !item.archived })}>
-                  {item.archived ? 'Restore' : 'Archive'}
-                </button>
-              </div>}
-            </div>
-          </article>
+      <ul className="rows">
+        {items?.map((item) => (
+          <li key={item.id}>
+            <button type="button" className="row-title" onClick={() => setOpenId(item.id)}>
+              <Poster item={item} size="chip" />
+              <span>
+                {item.title}
+                <span className="soft">
+                  {[item.year, item.studio, item.archived && 'archived', item.ownership?.owned && 'on disk']
+                    .filter(Boolean).join(' · ')}
+                </span>
+              </span>
+            </button>
+            <span className="row-score soft">
+              {item.elo_rounds ? Math.round(item.elo_score ?? 0) : 'Not compared'}
+            </span>
+            <TierPicker value={item.tier}
+              onChange={ctx.canEdit ? (tier) => void file(item, tier) : undefined} />
+          </li>
         ))}
-      </div>
+      </ul>
+      {items && !items.length && <p className="soft">Nothing matches.</p>}
 
-      {!busy && !items.length && (
-        <div className="empty-state">
-          <p className="muted">Nothing matches.</p>
-        </div>
+      {openId && (
+        <TitleSheet key={openId} id={openId} ctx={ctx} onClose={() => setOpenId(null)} onChanged={reload} />
       )}
     </div>
   )

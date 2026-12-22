@@ -30,8 +30,8 @@ VERSION = '1.0.0'
 # The public site is my library and my rankings, read only: the contests, the
 # leaderboards, the library, the review queue and the round history. What stays
 # private, besides every write:
-#   /api/rank/set       the rating surface. It only exists to be answered, and
-#                       answering is a write.
+#   /api/rank/set       the rating surface (arrivals and anchors too). It only
+#                       exists to be answered, and answering is a write.
 #   /api/search         spends my Plex token against Plex's catalog on the
 #                       caller's behalf.
 #   /api/import/status  names a path on this machine and what's configured.
@@ -432,12 +432,55 @@ def create_app():
         result['stats'] = ranking.stats(media_type)
         return jsonify(result)
 
+    # ── new arrivals ─────────────────────────────────────────────────────────
+
+    @app.get('/api/rank/arrivals')
+    def rank_arrivals():
+        """What came in since the library was first filled and was never compared."""
+        return jsonify({'items': [catalog.serialize(r) for r in ranking.arrivals()]})
+
+    @app.get('/api/rank/anchors')
+    def rank_anchors():
+        """The ladder for placing one title, plus the tier each spot reads as.
+
+        `gap_tiers` has one entry per gap (above the first rung ... below the last),
+        so the page never reimplements the scorer's boundaries.
+        """
+        row = db.one('SELECT * FROM items WHERE id = ?',
+                     (int(request.args.get('item') or 0),))
+        if not row:
+            return jsonify({'error': 'not found'}), 404
+        rows = db.query('SELECT * FROM items WHERE media_type = ? AND archived = 0 '
+                        'AND id <> ?', (row['media_type'], row['id']))
+        # Another arrival is no landmark: it has no place yet either.
+        waiting = {r['id'] for r in ranking.arrivals()}
+        anchors = scorer.select_anchors(
+            [dict(r) for r in rows if r['id'] not in waiting], tier=row['tier'])
+        return jsonify({'item': catalog.serialize(row),
+                        'anchors': [catalog.serialize(a) for a in anchors],
+                        'gap_tiers': scorer.landing_tiers(anchors)})
+
+    @app.post('/api/rank/place')
+    def rank_place():
+        """Body: `{item_id, above_id?, below_id?}` or `{item_id, level_id}`, plus `tier?`."""
+        body = request.get_json(silent=True) or {}
+        try:
+            result = ranking.place_item(
+                body.get('item_id') or 0, above_id=body.get('above_id'),
+                below_id=body.get('below_id'), level_id=body.get('level_id'),
+                tier=body.get('tier') or None)
+        except ValueError as exc:
+            return jsonify({'error': str(exc)}), 400
+        return jsonify(result)
+
     @app.post('/api/rank/undo')
     def rank_undo():
-        media_type = media_types.get(
-            (request.get_json(silent=True) or {}).get('type')
-            or request.args.get('type')).key
-        set_id = ranking.undo_last(media_type)
+        body = request.get_json(silent=True) or {}
+        media_type = media_types.get(body.get('type') or request.args.get('type')).key
+        try:
+            set_id = ranking.undo_last(media_type, expected=body.get('set_id'))
+        except ValueError as exc:
+            return jsonify({'error': str(exc)}), 409
         if set_id is None:
             return jsonify({'error': 'nothing to undo'}), 404
         return jsonify({'undone_set': set_id, 'stats': ranking.stats(media_type)})
@@ -532,9 +575,19 @@ def create_app():
         rounds = []
         for entry in sets:
             set_rows = by_set.get(int(entry['id']), [])
-            ordering = scorer.tiers_from_pairs(
-                [(int(r['winner_id']), int(r['loser_id']), bool(r['is_tie']))
-                 for r in set_rows])
+            if not set_rows:
+                continue        # emptied by a purge or a re-filing
+            pairs = [(int(r['winner_id']), int(r['loser_id']), bool(r['is_tie']))
+                     for r in set_rows]
+            placed = entry['placed_id']
+            if placed is None:
+                ordering = scorer.tiers_from_pairs(pairs)
+            else:
+                # Not a full ordering, so read it off the placed title's own rows.
+                above = [w for w, l, tie in pairs if l == placed and not tie]
+                level = [w if l == placed else l for w, l, tie in pairs if tie]
+                below = [l for w, l, tie in pairs if w == placed and not tie]
+                ordering = [t for t in (above, [placed, *level], below) if t]
             upsets = [
                 {'match_id': int(r['id']),
                  'winner': titles.get(int(r['winner_id'])),
@@ -549,6 +602,7 @@ def create_app():
                 'set_id': int(entry['id']),
                 'created_at': entry['created_at'],
                 'size': entry['size'],
+                'placed_id': placed,
                 'ordering': [[titles.get(i) for i in tier] for tier in ordering],
                 'upsets': upsets,
             })

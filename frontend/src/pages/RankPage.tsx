@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
+import { Link } from 'react-router-dom'
 import { api } from '../api'
 import type { ContestContext } from '../App'
 import { usePointerDrag } from '../dnd'
@@ -85,6 +86,7 @@ export default function RankPage({ ctx }: { ctx: ContestContext }) {
       const data = await api.rankSet(ctx.active.key, nextSize)
       setSet(data)
       setTiers([])
+      setTieNext(false)
       groupOpen.current = false
     } catch (err) {
       setError(String(err))
@@ -101,10 +103,10 @@ export default function RankPage({ ctx }: { ctx: ContestContext }) {
 
   const submit = useCallback(async (finalTiers: number[][]) => {
     try {
-      const result = await api.submitRanking(ctx.active.key, finalTiers)
-      setFlash(`Round recorded — ${result.pairs} pairs`)
+      await api.submitRanking(ctx.active.key, finalTiers)
+      setFlash('Round saved')
       window.setTimeout(() => setFlash(null), 1800)
-      await ctx.refreshTypes()
+      await ctx.refresh()
       await loadSet()
     } catch (err) {
       setError(String(err))
@@ -217,11 +219,25 @@ export default function RankPage({ ctx }: { ctx: ContestContext }) {
       return null
     }, [])
 
+  /**
+   * The next click ties with the last title placed. A button rather than Shift
+   * because a phone has no Shift key; it names the title, so what it will tie with
+   * is never a guess.
+   */
+  const [tieNext, setTieNext] = useState(false)
+  const click = (itemId: number, grouped: boolean) => {
+    if (tieNext && tiers.length > 0) {
+      setTieNext(false)
+      drop({ id: itemId, from: 'pool' }, { kind: 'tie', index: tiers.length - 1 })
+    } else place(itemId, grouped)
+  }
+
   const { drag, start: startDrag, consumeClick } =
     usePointerDrag<DragPayload, DropTarget>({ resolve: resolveDrop, onDrop: drop })
 
   const takeBack = useCallback(() => {
     if (submitLock.current) return
+    setTieNext(false)
     setTiers((current) => {
       if (!current.length) return current
       const last = current[current.length - 1]
@@ -238,7 +254,7 @@ export default function RankPage({ ctx }: { ctx: ContestContext }) {
       await api.undoRound(ctx.active.key)
       setFlash('Last round undone')
       window.setTimeout(() => setFlash(null), 1800)
-      await ctx.refreshTypes()
+      await ctx.refresh()
       await loadSet()
     } catch (err) {
       setError(String(err))
@@ -262,49 +278,39 @@ export default function RankPage({ ctx }: { ctx: ContestContext }) {
     void loadSet(next)
   }
 
-  if (loading && !set) return <div className="boot">Loading a set…</div>
+  if (loading && !set) return <div className="boot">Loading…</div>
 
-  const notEnough = set && set.items.length < 2
-  if (notEnough) {
-    return (
-      <div className="page">
-        <EmptyContest ctx={ctx} total={set?.total ?? 0} />
-      </div>
-    )
+  if (set && set.items.length < 2) {
+    return <div className="page"><EmptyContest ctx={ctx} total={set.total ?? 0} /></div>
   }
+
+  const byId = new Map(set?.items.map((item) => [item.id, item]))
+  const total = set?.items.length ?? 0
+  const lastPlaced = byId.get(tiers[tiers.length - 1]?.slice(-1)[0] ?? -1)
 
   return (
     <div className="page rank-page">
-      {/* The two contests look near-identical by design, so the question is
-          stated verbatim rather than inferred from the tab. */}
-      <div className="dim-banner">
-        <span className="dim-icon">{ctx.active.icon}</span>
+      <div className="rank-head">
         <div>
-          <strong>{set?.question ?? ctx.active.question}</strong>
-          <span className="muted"> — judging {set?.subject ?? ctx.active.subject}</span>
+          {/* The contests look alike by design, so the question is stated in full. */}
+          <h1>{set?.question ?? ctx.active.question}</h1>
+          <p className="soft">Judge {set?.subject ?? ctx.active.subject}.</p>
         </div>
-        <div className="dim-tools">
-          <div className="seg">
+        <div className="rank-tools">
+          <div className="seg" role="group" aria-label="Titles per round">
             {SET_SIZES.map((option) => (
-              <button
-                key={option}
-                className={`seg-btn${option === size ? ' is-active' : ''}`}
-                onClick={() => changeSize(option)}
-              >{option}</button>
+              <button type="button" key={option} aria-pressed={option === size}
+                aria-label={`${option} at a time`} onClick={() => changeSize(option)}>{option}</button>
             ))}
           </div>
-          <button className="ghost" onClick={() => void loadSet()} title="Skip this set (S)">
-            Skip
-          </button>
-          <button className="ghost" onClick={() => void undoRound()} title="Undo last round (Z)">
-            Undo round
-          </button>
+          <button type="button" className="button is-quiet" onClick={() => void loadSet()}
+            title="Skip these (S)">Skip these</button>
+          <button type="button" className="button is-quiet" onClick={() => void undoRound()}
+            title="Undo the last round (Z)">Undo last round</button>
         </div>
       </div>
 
-      <StatsBar stats={ctx.active.stats} />
-      {flash && <div className="flash">{flash}</div>}
-      {error && <div className="flash is-error">{error}</div>}
+      {error && <p className="note is-error" role="alert">{error}</p>}
 
       {/* Rail on the LEFT, pool on the right: a strip *under* the grid pushed
           the posters up the page as the ranking grew. */}
@@ -313,18 +319,15 @@ export default function RankPage({ ctx }: { ctx: ContestContext }) {
           className={`rank-rail${drag && drag.target?.kind === 'rank' ? ' is-target' : ''}`}
           data-rail=""
         >
-          <div className="rail-head">
-            <span>Your order</span>
-            <button className="ghost sm" onClick={takeBack} disabled={!tiers.length}>
-              ⌫ Back
-            </button>
-          </div>
+          <h2>
+            Best first <span className="soft" role="status">
+              {flash ?? (placed.length === total && total > 0 ? 'Saving…' : `${placed.length} of ${total}`)}
+            </span>
+          </h2>
 
           {tiers.length === 0 && (
-            <p className="rail-hint">
-              Click a title to place it, or drag it here to choose where it goes.<br />
-              <kbd>Shift</kbd> or <kbd>Ctrl</kbd> + click to tie it with your next picks —
-              or drop one title onto another.
+            <p className="soft">
+              Pick your favourite, then the next. <span className="mouse-only">Or drag them here.</span>
             </p>
           )}
 
@@ -337,34 +340,38 @@ export default function RankPage({ ctx }: { ctx: ContestContext }) {
               >
                 <span className="rail-rank">{index + 1}</span>
                 <div className="rail-chips">
-                  {tier.map((id) => {
-                    const item = set?.items.find((candidate) => candidate.id === id)
-                    return (
-                      <span
-                        className={`rail-chip${drag?.payload.id === id ? ' is-lifted' : ''}`}
-                        key={id}
-                        onPointerDown={(event) => startDrag(event, { id, from: index })}
-                      >
-                        <Poster item={item} size="chip" />
-                        <span className="rail-chip-title">{item?.title}</span>
-                      </span>
-                    )
-                  })}
+                  {tier.map((id) => (
+                    <span
+                      className={`rail-chip${drag?.payload.id === id ? ' is-lifted' : ''}`}
+                      key={id}
+                      onPointerDown={(event) => startDrag(event, { id, from: index })}
+                    >
+                      <Poster item={byId.get(id)} size="chip" />
+                      <span className="rail-chip-title">{byId.get(id)?.title}</span>
+                    </span>
+                  ))}
                 </div>
-                {tier.length > 1 && <span className="rail-tie">tied</span>}
+                {tier.length > 1 && <span className="soft">tied</span>}
               </li>
             ))}
           </ol>
 
-          <div className="rail-foot muted">
-            {placed.length} of {set?.items.length ?? 0} placed
-            {placed.length === (set?.items.length ?? 0) && placed.length > 0 && ' — submitting…'}
-          </div>
+          {lastPlaced && remaining.length > 0 && (
+            <div className="rail-actions">
+              <button type="button" className="button is-quiet" aria-pressed={tieNext}
+                onClick={() => setTieNext(!tieNext)}>
+                Tie next with {lastPlaced.title}
+              </button>
+              <button type="button" className="button is-quiet" onClick={takeBack}
+                title="Take back (Backspace)">Take back</button>
+            </div>
+          )}
         </aside>
 
         <section
-          className={`rank-grid${drag?.target?.kind === 'pool' ? ' is-target' : ''}`}
+          className={`rank-grid is-${total}${drag?.target?.kind === 'pool' ? ' is-target' : ''}`}
           data-pool=""
+          aria-label="Still to place"
         >
           {remaining.map((item) => (
             <RankCard
@@ -374,13 +381,10 @@ export default function RankPage({ ctx }: { ctx: ContestContext }) {
               onPointerDown={(event) => startDrag(event, { id: item.id, from: 'pool' })}
               onPlace={(grouped) => {
                 if (consumeClick()) return
-                place(item.id, grouped)
+                click(item.id, grouped)
               }}
             />
           ))}
-          {remaining.length === 0 && (
-            <div className="grid-done muted">All placed — recording…</div>
-          )}
         </section>
       </div>
 
@@ -388,18 +392,16 @@ export default function RankPage({ ctx }: { ctx: ContestContext }) {
           `elementFromPoint`, which is what resolves the drop target. */}
       {drag && (
         <div className="drag-ghost" style={{ left: drag.x, top: drag.y }}>
-          <Poster item={set?.items.find((item) => item.id === drag.payload.id)} size="chip" />
-          <span className="rail-chip-title">
-            {set?.items.find((item) => item.id === drag.payload.id)?.title}
-          </span>
+          <Poster item={byId.get(drag.payload.id)} size="chip" />
+          <span className="rail-chip-title">{byId.get(drag.payload.id)?.title}</span>
         </div>
       )}
 
-      <footer className="rank-keys muted">
-        <kbd>Click</kbd> place · <kbd>Drag</kbd> place or reorder · drop <kbd>onto</kbd> a row to
-        tie · <kbd>Shift</kbd>/<kbd>Ctrl</kbd>+click tie · <kbd>⌫</kbd> take back ·
-        <kbd>S</kbd> skip set · <kbd>Z</kbd> undo round
-      </footer>
+      <p className="keys soft mouse-only">
+        Drop a title onto another to tie them, or hold <kbd>Shift</kbd> while clicking.{' '}
+        <kbd>Backspace</kbd> takes one back, <kbd>S</kbd> skips, <kbd>Z</kbd> undoes the last round.
+      </p>
+      <StatsBar stats={ctx.active.stats} />
     </div>
   )
 }
@@ -423,46 +425,36 @@ function RankCard({ item, lifted, onPlace, onPointerDown }: {
 }) {
   return (
     <button
+      type="button"
       className={`rank-card${lifted ? ' is-lifted' : ''}`}
       onPointerDown={onPointerDown}
       onClick={(event) => onPlace(event.shiftKey || event.ctrlKey || event.metaKey)}
       title={item.summary ?? undefined}
     >
       <Poster item={item} size="card" />
-      {/* Title sits ON the poster over a scrim — a caption bar underneath
-          inserted a strip of chrome between every poster. */}
-      <span className="card-caption">
-        <span className="card-title">{item.title}</span>
-        <span className="card-meta">
-          {item.year ?? '—'}
-          {item.episodes_watched > 0 && ` · ${item.episodes_watched} eps`}
-        </span>
+      <span className="rank-card-title">{item.title}</span>
+      <span className="soft">
+        {[item.year, item.tier && `filed as a ${item.tier}`].filter(Boolean).join(' · ')}
       </span>
-      {item.tier && <span className="card-tier">{item.tier}</span>}
     </button>
   )
 }
 
 function EmptyContest({ ctx, total }: { ctx: ContestContext; total: number }) {
   return (
-    <div className="empty-state">
-      <h2>{ctx.active.icon} {ctx.active.label}</h2>
+    <div className="empty">
       {total < 2 ? (
         <>
-          <p>
-            There {total === 1 ? 'is 1 title' : `are ${total} titles`} in this contest —
-            ranking needs at least two.
-          </p>
-          <p className="muted">
-            Import what you've watched from Plex, or search for titles on the
-            <strong> Add</strong> page.
-          </p>
+          <h1>Not enough to rank</h1>
+          <p className="soft">Ranking {ctx.active.label} takes at least two titles.</p>
+          <p className="row"><Link className="button" to="/add">Add titles</Link></p>
         </>
       ) : (
-        <p className="muted">
-          Everything here has been audited and sits comfortably inside its tier.
-          Nothing left to ask.
-        </p>
+        <>
+          <h1>Nothing left to ask</h1>
+          <p className="soft">Everything here has been looked at and sits inside its tier.</p>
+          <p className="row"><Link className="button" to={`/?type=${ctx.active.key}`}>See the wall</Link></p>
+        </>
       )}
     </div>
   )

@@ -41,7 +41,7 @@ py -3.11 -m arbiter stats ; py -3.11 -m arbiter top anime --limit 20
 py -3.11 -m arbiter refit [--type movie]   # after a bulk tier edit
 py -3.11 -m arbiter purge-history <item_id> [--apply]   # dry-run default, --apply backs up first
 py -3.11 -m pytest tests -q                # no DB or network needed
-npm --prefix frontend run build            # tsc --noEmit && vite build -> frontend/dist
+npm --prefix frontend run build            # tsc --noEmit && vite build -> frontend/dist, which is LIVE
 npm --prefix frontend run dev              # :5180, proxies /api to :5002
 ```
 
@@ -68,6 +68,7 @@ Radarr/Sonarr (optional badge) ────────────────�
 | `config.py` | Every setting and its lookup order. No personal defaults. |
 | `auth.py` | The one access question: is the TCP peer in the tailnet block (or is `ARBITER_OPEN` on)? |
 | `api.py` | Flask: `/api/*` plus the built SPA on one port. `PUBLIC_ENDPOINTS` guard; `serve()` binds loopback + tailnet. Mutating `/api` calls 409 in example mode. |
+| `frontend/src/pages/` | `WallPage` (home: leaderboard and review in one), `ArrivalsPage` (`/new`), `RankPage`, `HistoryPage`, `LibraryPage`, `AddPage`. Dark by default (`theme.ts`); colours are the variables at the top of `styles.css`. |
 | `sources/plex_watch.py` | The watch ledger, read out of Plex's own SQLite. |
 | `sources/plex_meta.py` | Metadata resolution, classification and search. |
 | `sources/obsidian.py` | An Obsidian media log: the main source of *tiers*. |
@@ -111,6 +112,9 @@ Full detail: [`ranking-scoring-design.md`](.claude/docs/ranking-scoring-design.m
   position (middle of a row = tie, edge = rank above/below). Drop indicator is
   drawn ON the row, never a list placeholder. Drag is mouse/pen only — touch stays
   on tap-to-place.
+- **Placing one new title stores only its neighbours** (`ranking.place_item`,
+  `rank_sets.placed_id`), never a full round: the ladder's order came from the
+  scores, so storing it would feed the fit its own output.
 - **Submission is an event consequence, never a `useEffect`** — a synchronous
   `submitLock` ref (StrictMode-safe) guards `commit()`; an effect-driven version
   double-recorded every round.

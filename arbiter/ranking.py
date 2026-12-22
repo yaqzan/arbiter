@@ -30,12 +30,18 @@ def load_observations(media_type):
     reassembled into the original weak ordering (`scorer.tiers_from_pairs`) and
     decomposed into proper Plackett-Luce terms plus within-tier ties.
 
+    A one-title placement (`place_item`) is the exception: its rows are already
+    the only comparisons that were made, so they go to the fit as they stand, and
+    the round counts for the placed title alone. The neighbours were on screen as
+    landmarks; nobody was asked about them.
+
     Returns `(pairs, sets, rounds)` where `rounds` maps item_id -> the set of
     round keys it took part in (a ranking set counts once, not C(n,2) times).
     """
     rows = db.query(
-        'SELECT id, winner_id, loser_id, is_tie, set_id FROM matches '
-        'WHERE media_type = ?', (media_type,))
+        'SELECT m.id, m.winner_id, m.loser_id, m.is_tie, m.set_id, s.placed_id '
+        'FROM matches m LEFT JOIN rank_sets s ON s.id = m.set_id '
+        'WHERE m.media_type = ?', (media_type,))
 
     pairs = []
     by_set = collections.defaultdict(list)
@@ -44,6 +50,10 @@ def load_observations(media_type):
         wid, lid, tie = int(row['winner_id']), int(row['loser_id']), bool(row['is_tie'])
         sid = row['set_id']
         key = ('s', int(sid)) if sid is not None else ('m', int(row['id']))
+        if row['placed_id'] is not None:
+            rounds.setdefault(int(row['placed_id']), set()).add(key)
+            pairs.append((wid, lid, tie))
+            continue
         rounds.setdefault(wid, set()).add(key)
         rounds.setdefault(lid, set()).add(key)
         if sid is None:
@@ -154,16 +164,110 @@ def record_ranking(media_type, tiers):
     return {'set_id': set_id, 'pairs': len(rows), 'fit_converged': bool(fit and fit.converged)}
 
 
-def undo_last(media_type):
+def place_item(item_id, above_id=None, below_id=None, level_id=None, tier=None):
+    """Slot one never-compared title in among titles already placed, then refit.
+
+    The New arrivals page shows a short ladder and asks where one title goes.
+    `above_id` / `below_id` are its immediate neighbours (either may be missing at
+    an end of the ladder); `level_id` alone means "about the same as this one".
+
+    **Only the neighbours are stored (don't widen this to the whole ladder).** The
+    ladder's own order came from existing scores, so recording it as a full round
+    would feed the fit its own output as fresh evidence. The rungs further away
+    follow from the neighbours and would count one judgement several times over.
+
+    `tier`, when given, files the title in the same step, because the page shows
+    the tier and the owner saves both together. Refuses a title that has already
+    been in a round, so a double submit cannot record the same answer twice. Having
+    been a neighbour in someone else's placement does not count: that was not a
+    judgement about this title, and it would strand it in the arrivals for good.
+    """
+    item_id = int(item_id)
+    if level_id is not None:
+        if above_id is not None or below_id is not None:
+            raise ValueError('level with a title, or between two: not both')
+        rows = [(item_id, int(level_id), 1)]
+    else:
+        rows = []
+        if above_id is not None:
+            rows.append((int(above_id), item_id, 0))
+        if below_id is not None:
+            rows.append((item_id, int(below_id), 0))
+    if not rows:
+        raise ValueError('a placement needs at least one neighbour')
+    members = {i for winner, loser, _ in rows for i in (winner, loser)}
+    if len(members) != len(rows) + 1:
+        raise ValueError('a title cannot be its own neighbour')
+
+    marks = ','.join('?' * len(members))
+    found = {int(r['id']): r['media_type'] for r in db.query(
+        f'SELECT id, media_type FROM items WHERE id IN ({marks})', tuple(members))}
+    if len(found) != len(members):
+        raise ValueError(f'unknown item ids: {sorted(members - set(found))}')
+    if len(set(found.values())) != 1:
+        raise ValueError('a placement may not mix media types')
+    media_type = found[item_id]
+
+    now = int(time.time())
+    conn = db.connect()
+    with conn:
+        # The write lock is taken before the check, so two submits cannot both pass it.
+        conn.execute('BEGIN IMMEDIATE')
+        if conn.execute(
+                'SELECT 1 FROM matches m LEFT JOIN rank_sets s ON s.id = m.set_id '
+                'WHERE (m.winner_id = ? OR m.loser_id = ?) '
+                'AND (s.placed_id IS NULL OR s.placed_id = ?) LIMIT 1',
+                (item_id, item_id, item_id)).fetchone():
+            raise ValueError('that title has already been compared')
+        set_id = int(conn.execute(
+            'INSERT INTO rank_sets(media_type, size, created_at, placed_id) '
+            'VALUES (?, ?, ?, ?)', (media_type, len(members), now, item_id)).lastrowid)
+        conn.executemany(
+            'INSERT INTO matches(media_type, set_id, winner_id, loser_id, is_tie, '
+            'created_at) VALUES (?, ?, ?, ?, ?, ?)',
+            [(media_type, set_id, w, l, tie, now) for w, l, tie in rows])
+        if tier is not None:
+            conn.execute('UPDATE items SET tier = ?, updated_at = ? WHERE id = ?',
+                         (max(1, min(5, int(tier))), now, item_id))
+    refit_all(media_type)
+    return {'set_id': set_id, 'media_type': media_type}
+
+
+# Titles that came in with the library's first import are its starting stock, not
+# news: on a fresh library that is everything.
+ARRIVAL_GRACE_SECONDS = 24 * 3600
+
+
+def arrivals():
+    """Titles added since the library was first filled and never compared.
+
+    Every contest at once, most recently watched first. Only titles marked watched:
+    one added for later has nothing to say yet. A title leaves by being placed,
+    turning up in an ordinary round, or being archived.
+    """
+    return db.query(
+        'SELECT * FROM items WHERE archived = 0 AND watched = 1 AND elo_rounds = 0 '
+        'AND created_at > (SELECT MIN(created_at) FROM items) + ? '
+        'ORDER BY COALESCE(last_watched_at, created_at) DESC, id DESC',
+        (ARRIVAL_GRACE_SECONDS,))
+
+
+def undo_last(media_type, expected=None):
     """Drop the most recent round in ONE contest and refit.
 
     Undo is set-aware (it drops the whole round, never a partial ranking) and
     contest-scoped: the last round on Anime must not undo a Movies round recorded
-    after it.
+    after it. `expected` is for undoing one particular round: if that is no longer
+    the latest, nothing is deleted and it raises, so a repeated click cannot eat the
+    round before it.
     """
     row = db.one(
-        'SELECT id FROM rank_sets WHERE media_type = ? ORDER BY id DESC LIMIT 1',
+        # A purge or a re-filing can leave a set with no rows; that is not a round.
+        'SELECT id FROM rank_sets WHERE media_type = ? AND EXISTS '
+        '(SELECT 1 FROM matches WHERE set_id = rank_sets.id) ORDER BY id DESC LIMIT 1',
         (media_type,))
+    if expected is not None and (not row or int(row['id']) != int(expected)):
+        raise ValueError('that round is no longer the latest, so it was left alone')
     if not row:
         return None
     set_id = int(row['id'])
