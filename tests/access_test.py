@@ -88,6 +88,34 @@ def test_a_forged_header_from_loopback_is_still_a_stranger(app, header):
     assert health['authed'] is False
 
 
+def test_another_website_cannot_write_from_a_tailnet_browser(app, monkeypatch):
+    """Security, 2026-12-25: the peer address alone let any page open on a tailnet device
+    post changes, and a wildcard CORS header let it read the replies."""
+    monkeypatch.setattr(config, 'tailscale_ip', lambda: '100.80.0.1')
+    monkeypatch.setattr(config, 'tailnet_name', lambda: 'box.tail0.ts.net')
+    url = f'/api/items/{app.config["first_id"]}'
+
+    def patch(origin, **headers):
+        return client_from(app, PEER).patch(
+            url, json={'tier': 3}, base_url='http://100.80.0.1:5002',
+            headers={**({'Origin': origin} if origin else {}), **headers})
+
+    for origin in ('https://evil.example', 'null', 'http://100.80.0.1:9999',
+                   'http://arbiter.evil.example', 'http://localhost:5180'):
+        response = patch(origin)
+        assert response.status_code == 403, origin
+        assert 'Access-Control-Allow-Origin' not in response.headers
+    # A hostile name pointed at this machine: Host and Origin agree, and it's still foreign.
+    assert patch('http://evil.example:5002', Host='evil.example:5002').status_code == 403
+    for origin in (None, 'http://100.80.0.1:5002', 'http://127.0.0.1:5002', 'http://box:5002',
+                   'http://box.tail0.ts.net:5002', 'http://arbiter',
+                   'https://arbiter.tail0.ts.net'):
+        assert patch(origin).status_code == 200, origin
+    # The dev server only counts while ARBITER_OPEN is on.
+    monkeypatch.setattr(config, 'OPEN_ACCESS', True)
+    assert patch('http://localhost:5180').status_code == 200
+
+
 def test_a_web_path_never_reaches_the_disk_outside_the_built_app(app, monkeypatch, tmp_path):
     """Security, 2026-12-22: `/C:/...` or `/\\\\host\\share` replaced the base folder, so a visitor
     could test for any file and make Windows offer its password hash to a share they own."""

@@ -37,6 +37,20 @@ runs on this machine, so every request through the public tunnel arrives on
 loopback and is a stranger. Whatever loopback can reach, the internet can reach.
 `tests/access_test.py` sends forged headers from loopback and expects a 403.
 
+## A write must come from Arbiter's own page
+
+The peer address proves the device, not the web page. Until 2026-12-25 any site open in a
+browser on the tailnet could post changes, and `Access-Control-Allow-Origin: *` let it read
+the replies. Now `auth.own_origin` 403s a write whose `Origin` is present and not in a fixed
+list: loopback, the tailnet IP, short and full MagicDNS name (all on the served port), and
+`config.TAILNET_NODE` (`arbiter`, the ops/tailscale node). No `Origin` = not a browser, passes.
+
+- **Never compare `Origin` with `Host`**: with DNS rebinding a hostile name matches both.
+- **No CORS headers at all.** The site is same-origin; the dev server proxies `/api`.
+- `ARBITER_OPEN=1` also accepts the dev server's `:5180`. Don't have the Vite proxy rewrite
+  `Origin` instead: it would do that for a hostile page's requests too.
+- A renamed machine or tailnet needs a restart (the name is cached).
+
 ## Two named binds, never 0.0.0.0
 
 `api.serve()` listens on `ARBITER_HOST` (127.0.0.1) and on this machine's

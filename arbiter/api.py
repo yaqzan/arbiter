@@ -106,6 +106,11 @@ def create_app():
         if request.method in ('GET', 'HEAD') and _is_public(path):
             return None
         if authed():
+            if request.method not in ('GET', 'HEAD', 'OPTIONS') and not auth.own_origin(
+                    request.headers.get('Origin'), request.environ.get('SERVER_PORT')):
+                return jsonify({'error': 'Refused: this change came from a page on '
+                                         "another website, not from Arbiter's own "
+                                         'address.'}), 403
             return None
         return jsonify({'error': 'Read only. Changes can only be made from the '
                                  "owner's tailnet."}), 403
@@ -651,16 +656,6 @@ def create_app():
         if path and target and os.path.isfile(target):
             return send_from_directory(dist, path)
         return send_from_directory(dist, 'index.html')
-
-    @app.after_request
-    def cors(response):
-        # The dev server runs on another port; production is same-origin so this
-        # costs nothing there.
-        response.headers.setdefault('Access-Control-Allow-Origin', '*')
-        response.headers.setdefault('Access-Control-Allow-Headers', 'Content-Type')
-        response.headers.setdefault('Access-Control-Allow-Methods',
-                                    'GET, POST, PATCH, DELETE, OPTIONS')
-        return response
 
     return app
 

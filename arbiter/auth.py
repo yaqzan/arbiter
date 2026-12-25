@@ -1,7 +1,8 @@
 """Who gets to change anything.
 
 There is exactly one answer: a request that arrived from a tailnet peer. No
-passphrase, no session, no token. The TCP peer address is the whole of it.
+passphrase, no session, no token. The TCP peer address is the whole of it, except
+that a write sent by another website's page is refused (`own_origin`).
 
 The public site still shows my library, leaderboards and round history, read
 only. Rating, tiers, adding, importing and every other write need a peer
@@ -50,6 +51,35 @@ def is_open() -> bool:
     `serve()` prints a warning whenever it is on.
     """
     return config.OPEN_ACCESS
+
+
+def own_origin(origin, port) -> bool:
+    """Was this write sent by Arbiter's own pages, or by something that isn't a browser?
+
+    The peer address says which device a request came from, not which web page on it.
+    Without this, any site open in a browser on the tailnet could post changes here.
+    Browsers put `Origin` on every write and a page can't alter it; scripts send none.
+
+    Compared with a fixed list, never with the `Host` header: a hostile site can point
+    its own name at this machine, and then the two match.
+    """
+    if origin is None:
+        return True
+    hosts = {'127.0.0.1', 'localhost', config.tailscale_ip()}
+    machine = config.tailnet_name()
+    hosts |= {machine, machine.partition('.')[0]}
+    suffix = '' if str(port) == '80' else f':{port}'   # browsers leave the default port out
+    allowed = {f'http://{host}{suffix}' for host in hosts if host}
+    # The node in ops/tailscale, on the default ports.
+    node = config.TAILNET_NODE
+    names = {node}
+    if '.' in machine:
+        names.add(f'{node}.{machine.partition(".")[2]}')
+    allowed |= {f'{scheme}://{name}' for scheme in ('http', 'https') for name in names}
+    if is_open():
+        # The Vite dev server proxies /api here and passes the page's Origin on.
+        allowed |= {'http://127.0.0.1:5180', 'http://localhost:5180'}
+    return origin in allowed
 
 
 def authorised(remote_addr: str) -> bool:

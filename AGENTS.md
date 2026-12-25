@@ -86,6 +86,8 @@ Full detail: [`access.md`](.claude/docs/access.md).
 - **Default-deny**: `PUBLIC_ENDPOINTS` in `api.py` lists the public GETs. Anything
   else, and every POST/PUT/PATCH/DELETE, needs a peer. `/api/search`,
   `/api/import/status` and `/api/rank/set` stay private. Strangers never get `notes`.
+- **A write with a foreign `Origin` gets 403** (`auth.own_origin`, a fixed list, never the
+  `Host` header), and the API sends no CORS headers.
 - **`ARBITER_OPEN=1` is for development only**, read from the real environment and
   never from `.env`. Never set it in server.ps1: loopback is where the tunnel lands.
 - The frontend hides edit controls unless `/api/health` says `authed: true`. No

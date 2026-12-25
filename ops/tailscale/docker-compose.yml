@@ -15,7 +15,7 @@ name: arbiter-tailnet
 services:
   tailscale:
     image: tailscale/tailscale:latest
-    hostname: arbiter
+    hostname: arbiter   # also TAILNET_NODE in arbiter/config.py, or changes made here are refused
     environment:
       - TS_HOSTNAME=arbiter
       - TS_STATE_DIR=/var/lib/tailscale

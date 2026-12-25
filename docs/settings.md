@@ -7,7 +7,7 @@ to you, then restart the server. Environment variables with the same names win o
 |---|---|---|
 | `ARBITER_HOST`, `ARBITER_PORT` | `127.0.0.1`, `5002` | Where the server listens. |
 | `ARBITER_TRUST_TAILNET` | `1` | `1` lets your Tailscale network make changes. `0` makes the site read only for everyone. |
-| `ARBITER_TAILSCALE_IP` | found automatically | This computer's Tailscale address, if the `tailscale` command can't be run. |
+| `ARBITER_TAILSCALE_IP` | found automatically | This computer's Tailscale address, if the `tailscale` command can't be run. Then open the site at that address: changes made at the computer's name are refused. |
 | `ARBITER_OPEN` | off | `1` lets every caller make changes. Ignored in `.env`. Read [access.md](access.md) before you use it. |
 | `ARBITER_PUBLIC_ORIGIN` | none | Your public address. It is only shown when the server starts. |
 | `ARBITER_DATA_DIR` | `data/` | The folder for your library, cache and backups. |

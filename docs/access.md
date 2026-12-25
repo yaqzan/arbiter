@@ -23,6 +23,9 @@ them.
   devices on your home network can't connect at all.
 - **Your public address is always read only**, even from a phone that has Tailscale on, because that traffic goes
   through the tunnel. Make changes at the Tailscale address.
+- **Another website can't use your browser to make changes.** Browsers say which site a change came from. The server
+  refuses it unless that site is Arbiter itself: `127.0.0.1`, the Tailscale address or name on the server's port, or
+  the `arbiter` name from `ops/tailscale`. Scripts and command-line tools don't send this, so they still work.
 - **The server enforces it.** The site hides the New, Rank and Add pages and the edit buttons from visitors, and the
   server refuses the requests behind them. A new API route is private until it is added to the public list in
   [`arbiter/api.py`](../arbiter/api.py).
@@ -45,7 +48,9 @@ If Tailscale isn't connected yet, the server keeps trying every ten seconds and 
 
 For a shorter address, [`ops/tailscale/docker-compose.yml`](../ops/tailscale/docker-compose.yml) puts the site at
 `http://arbiter` with a small Tailscale node in Docker. The steps are at the top of that file. Everything that comes
-through that node can make changes, so never turn on Tailscale Funnel for it.
+through that node can make changes, so never turn on Tailscale Funnel for it. To use a name other than `arbiter`,
+change it in that file and in `TAILNET_NODE` in [`arbiter/config.py`](../arbiter/config.py), or changes made there
+are refused.
 
 ## Without Tailscale
 
@@ -60,8 +65,8 @@ $env:ARBITER_OPEN = '1'
 ARBITER_OPEN=1 .venv/bin/python -m arbiter serve
 ```
 
-This turns the check off. Whoever can reach the server can change everything, and that includes other programs on the
-computer and web pages open in its browser. So:
+This turns the address check off. Whoever can reach the server can change everything, and that includes other programs
+on the computer. Web pages from other sites are still refused. So:
 
 - **Never set it on a server with a public tunnel or a reverse proxy.** Visitors arrive from `127.0.0.1`, the same as
   you, and could change and delete your rankings.

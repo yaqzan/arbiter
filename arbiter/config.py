@@ -127,6 +127,29 @@ def tailscale_ip():
     return address
 
 
+# The hostname ops/tailscale/docker-compose.yml gives its node. Changes are accepted from
+# pages at this name, so rename both together.
+TAILNET_NODE = 'arbiter'
+
+_TAILNET_NAME_CACHE = []
+
+
+def tailnet_name():
+    """This machine's MagicDNS name, or '' without one. Only a real answer is kept."""
+    if _TAILNET_NAME_CACHE:
+        return _TAILNET_NAME_CACHE[0]
+    try:
+        out = subprocess.run([TAILSCALE_EXE, 'status', '--json'], creationflags=_NO_WINDOW,
+                             capture_output=True, text=True, timeout=10)
+        name = (json.loads(out.stdout or '{}')
+                .get('Self', {}).get('DNSName', '') or '').rstrip('.').lower()
+    except (OSError, subprocess.SubprocessError, ValueError, AttributeError):
+        name = ''
+    if name:
+        _TAILNET_NAME_CACHE.append(name)
+    return name
+
+
 _TAILNET_URL_CACHE = []
 
 
@@ -140,15 +163,7 @@ def tailnet_url():
     """
     if _TAILNET_URL_CACHE:
         return _TAILNET_URL_CACHE[0]
-    host = ''
-    try:
-        out = subprocess.run([TAILSCALE_EXE, 'status', '--json'], creationflags=_NO_WINDOW,
-                             capture_output=True, text=True, timeout=10)
-        host = (json.loads(out.stdout or '{}')
-                .get('Self', {}).get('DNSName', '') or '').rstrip('.')
-    except (OSError, subprocess.SubprocessError, ValueError, AttributeError):
-        host = ''
-    host = host or tailscale_ip()
+    host = tailnet_name() or tailscale_ip()
     url = f'http://{host}:{API_PORT}' if host else ''
     _TAILNET_URL_CACHE.append(url)
     return url
