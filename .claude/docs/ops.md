@@ -14,9 +14,9 @@ deliberate: the cloudflared tunnel is still named `curator`, and
   Own tunnel because `trading-api` is dashboard-managed and cannot be extended from
   config. Global rule: `--config` + tunnel UUID, `--overwrite-dns` to fix a bad
   record; ~30s of edge 502s after a connector restart is normal.
-- "Arbiter Watchdog" scheduled task, every 5 min, runs `ops/windows/watchdog.ps1
-  -Tunnel curator -Controller C:\Development\server.ps1`. Re-registering
-  (`ops/windows/install-tasks.ps1`) needs an elevated shell; keep `-Tunnel curator`.
+- App and tunnel are restarted by this machine's shared "Sites Watchdog" task
+  (`C:\Development\Spore\ops\sites_watchdog.ps1`, every 5 min; its row names the `curator` tunnel).
+  `ops/windows/watchdog.ps1` is for anyone running Arbiter alone: don't register it here.
 - Storage: `data/arbiter.db` (SQLite, WAL). Backup = SQLite's backup API, or copy the
   file with `-wal`/`-shm` while the server runs. Pre-import backups go in
   `data/backups/`, cache in `data/cache/`, purge backups in `data/purges/`.
