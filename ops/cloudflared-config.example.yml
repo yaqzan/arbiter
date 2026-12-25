@@ -6,8 +6,9 @@
 # One hostname is enough: the Flask app serves both /api and the built SPA on
 # the same port.
 #
-# Arbiter has no login. Anyone who can reach the hostname can rank, edit and
-# delete, so put it behind Cloudflare Access (or keep it on your LAN).
+# Arbiter has no login. Visitors through this hostname can look and can't change
+# anything, unless the server was started with ARBITER_OPEN=1: never do that here.
+# Do the check in INSTALL.md step 8 before you run the tunnel.
 #
 # Run: cloudflared tunnel --config ops/cloudflared-config.yml run arbiter
 tunnel: <tunnel-uuid>
