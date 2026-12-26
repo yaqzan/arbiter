@@ -150,10 +150,7 @@ def tailnet_name():
     return name
 
 
-_TAILNET_URL_CACHE = []
-
-
-def tailnet_url():
+def tailnet_url(port):
     """The address to open from a tailnet device, or '' without Tailscale.
 
     Prefers the MagicDNS name over the raw 100.x address. The public hostname
@@ -161,12 +158,8 @@ def tailnet_url():
     tailnet still arrives through Cloudflare and the app sees loopback. Printed
     by `serve` and nowhere else, so it stays off the public surface.
     """
-    if _TAILNET_URL_CACHE:
-        return _TAILNET_URL_CACHE[0]
     host = tailnet_name() or tailscale_ip()
-    url = f'http://{host}:{API_PORT}' if host else ''
-    _TAILNET_URL_CACHE.append(url)
-    return url
+    return f'http://{host}:{port}' if host else ''
 
 
 # ── storage ──────────────────────────────────────────────────────────────────

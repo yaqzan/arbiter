@@ -64,7 +64,7 @@ python -m arbiter import-obsidian --path "D:\Notes\Media"
 ```
 
 Set `ARBITER_OBSIDIAN_VAULT` in `.env` to leave off `--path`. Only notes directly in that folder are read, and Arbiter
-never writes to them. Save them as UTF-8 without a byte order mark: a note that has one is skipped without a message.
+never writes to them. Save them as UTF-8.
 
 Notes for separate seasons (`Show S01`, `Show S02`) become one show, with the average of their ratings as its tier.
 

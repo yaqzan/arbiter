@@ -225,7 +225,13 @@ def read_overrides(path=None):
     file = Path(path or config.OBSIDIAN_OVERRIDES)
     if not file.exists():
         return {}
-    return json.loads(file.read_text(encoding='utf-8'))
+    overrides = json.loads(file.read_text(encoding='utf-8-sig'))
+    for note, override in overrides.items():
+        kind = override.get('type') if isinstance(override, dict) else None
+        if kind and str(kind).strip().lower() not in TYPE_MAP:
+            raise ValueError(f'"{note}" has the type "{kind}". '
+                             f'Use one of: {", ".join(TYPE_MAP)}')
+    return overrides
 
 
 def read_vault(path=None, media_type=None, status='Finished', overrides=None):
@@ -253,7 +259,7 @@ def read_vault(path=None, media_type=None, status='Finished', overrides=None):
 
     for note in sorted(folder.glob('*.md')):
         report['notes'] += 1
-        fields = _parse_frontmatter(note.read_text(encoding='utf-8'))
+        fields = _parse_frontmatter(note.read_text(encoding='utf-8-sig'))
         if not fields:
             report['no_frontmatter'] += 1
             continue

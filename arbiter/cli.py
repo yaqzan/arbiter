@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 
 from . import catalog, config, db, example, media_types, ranking, scorer
@@ -92,8 +93,11 @@ def cmd_import_obsidian(args):
     except FileNotFoundError as exc:
         print(f'! {exc}', file=sys.stderr)
         return 1
-    except ValueError as exc:
+    except json.JSONDecodeError as exc:
         print(f'! overrides file is not valid JSON: {exc}', file=sys.stderr)
+        return 1
+    except ValueError as exc:
+        print(f'! overrides file: {exc}', file=sys.stderr)
         return 1
 
     print(f'  notes read       {read["notes"]}')
@@ -124,8 +128,12 @@ def cmd_import_obsidian(args):
             print()
         print(f'\r  {stage}: {done}/{total}', end='', flush=True)
 
-    result = catalog.import_obsidian(entries, dry_run=args.dry_run,
-                                     on_progress=progress)
+    try:
+        result = catalog.import_obsidian(entries, dry_run=args.dry_run,
+                                         on_progress=progress)
+    except plex_meta.PlexAuthError as exc:
+        print(f'\n! {exc}', file=sys.stderr)
+        return 1
     print('\n')
     print(f'  resolved on Plex {result["resolved"]}/{len(entries)}')
     if result['manual']:
@@ -177,7 +185,7 @@ def cmd_add(args):
     try:
         item_id, action = catalog.add_from_plex(
             args.guid, media_type=args.type, tier=args.tier, watched=args.watched)
-    except LookupError as exc:
+    except (LookupError, plex_meta.PlexAuthError) as exc:
         print(f'! {exc}', file=sys.stderr)
         return 1
     row = db.one('SELECT * FROM items WHERE id = ?', (item_id,))

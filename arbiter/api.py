@@ -681,7 +681,7 @@ def _serve_tailnet(app, port):
                 # and ends this thread.
                 server = make_server(address, port, app, threaded=True)
                 print(f'Arbiter on http://{address}:{port}   <- changes are made here')
-                url = config.tailnet_url()
+                url = config.tailnet_url(port)
                 if url:
                     print(f'  tailnet: {url}')
                 server.serve_forever()
