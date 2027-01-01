@@ -298,6 +298,11 @@ def cmd_init(args):
 
 
 def main(argv=None):
+    # Piped or redirected on Windows, output defaults to a legacy code page that
+    # can't hold every title or icon.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, 'reconfigure'):
+            stream.reconfigure(encoding='utf-8')
     parser = argparse.ArgumentParser(prog='arbiter', description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest='command', required=True)
