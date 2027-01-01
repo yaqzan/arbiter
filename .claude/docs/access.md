@@ -5,7 +5,7 @@ Until 2026-09-23 anyone who found curator.yaqzan.dev could rate, re-tier and
 delete. The Cloudflare account has no Access apps, so nothing in front of the app
 was stopping them.
 
-> A request from `100.64.0.0/10` is me. Everything else is a visitor, and visitors
+> A request from `100.64.0.0/10`, to one of Arbiter's own names, is me. Everything else is a visitor, and visitors
 > can read.
 
 ## What a stranger can and cannot reach
@@ -50,6 +50,14 @@ list: loopback, the tailnet IP, short and full MagicDNS name (all on the served 
 - `ARBITER_OPEN=1` also accepts the dev server's `:5180`. Don't have the Vite proxy rewrite
   `Origin` instead: it would do that for a hostile page's requests too.
 - A renamed machine or tailnet needs a restart (the name is cached).
+
+## A request must ask for one of Arbiter's own names
+
+With DNS rebinding a hostile site points its own name at this machine's tailnet address, and a
+tailnet browser then lets its page read the replies (`notes`, `/api/rank/set`, `/api/search`).
+So `auth.own_host` makes a peer a visitor unless `Host` is one of the names in the list above
+(any port). `Host` only ever takes access away: it never makes a stranger a peer. Opening
+Arbiter by another name (a CNAME, a hosts entry) is therefore read only. `ARBITER_OPEN=1` skips it.
 
 ## Two named binds, never 0.0.0.0
 

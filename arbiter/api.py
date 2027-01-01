@@ -14,7 +14,7 @@ import socket
 import threading
 import time
 
-from flask import Flask, Response, jsonify, request, send_from_directory
+from flask import Flask, Response, g, jsonify, request, send_from_directory
 from werkzeug.serving import make_server
 from werkzeug.utils import safe_join
 
@@ -70,7 +70,8 @@ def create_app():
     app = Flask(__name__, static_folder=None)
 
     def authed():
-        """True only for a tailnet peer (or an explicitly opened dev server).
+        """True only for a tailnet peer asking for one of Arbiter's own names (or an
+        explicitly opened dev server).
 
         `request.remote_addr` is the real TCP peer. It is NOT read from
         `X-Forwarded-For`, and it must never be: this app is reachable through a
@@ -78,7 +79,10 @@ def create_app():
         internet claim to be a tailnet peer. cloudflared connects over loopback,
         so tunnel requests present as 127.0.0.1 and are treated as strangers.
         """
-        return auth.authorised(request.remote_addr)
+        # Once per request: it is asked again for every title in a list.
+        if 'authed' not in g:
+            g.authed = auth.authorised(request.remote_addr, request.headers.get('Host'))
+        return g.authed
 
     def public_view(item):
         """What a stranger sees of one title: no notes, no season I watched it."""

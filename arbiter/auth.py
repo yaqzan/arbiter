@@ -1,8 +1,10 @@
 """Who gets to change anything.
 
 There is exactly one answer: a request that arrived from a tailnet peer. No
-passphrase, no session, no token. The TCP peer address is the whole of it, except
-that a write sent by another website's page is refused (`own_origin`).
+passphrase, no session, no token. The TCP peer address is the whole of it. Two
+checks then keep other websites' pages out of my browser: a request to a name that
+isn't Arbiter's is a visitor (`own_host`), and a write sent by another site's page is
+refused (`own_origin`).
 
 The public site still shows my library, leaderboards and round history, read
 only. Rating, tiers, adding, importing and every other write need a peer
@@ -53,6 +55,33 @@ def is_open() -> bool:
     return config.OPEN_ACCESS
 
 
+def _machine_hosts() -> set:
+    """The names and addresses of this machine, which the app serves on its own port."""
+    machine = config.tailnet_name()
+    return {h for h in ('127.0.0.1', 'localhost', config.tailscale_ip(), machine,
+                        machine.partition('.')[0]) if h}
+
+
+def _node_hosts() -> set:
+    """The names of the node in ops/tailscale, on the default ports."""
+    node = config.TAILNET_NODE
+    domain = config.tailnet_name().partition('.')[2]
+    return {node, f'{node}.{domain}'} if domain else {node}
+
+
+def own_host(host) -> bool:
+    """Was this request addressed to Arbiter by one of its own names?
+
+    A hostile site can point its own domain at this machine's tailnet address. A
+    browser on the tailnet then treats Arbiter as part of that site and lets its page
+    read the answers. The peer address can't show it; the name asked for can.
+    """
+    name = str(host or '').partition(':')[0].lower().rstrip('.')
+    # The addresses first: looking up the machine's name can start a program.
+    return (name in ('127.0.0.1', 'localhost', config.TAILNET_NODE, config.tailscale_ip())
+            or name in _machine_hosts() | _node_hosts())
+
+
 def own_origin(origin, port) -> bool:
     """Was this write sent by Arbiter's own pages, or by something that isn't a browser?
 
@@ -65,23 +94,15 @@ def own_origin(origin, port) -> bool:
     """
     if origin is None:
         return True
-    hosts = {'127.0.0.1', 'localhost', config.tailscale_ip()}
-    machine = config.tailnet_name()
-    hosts |= {machine, machine.partition('.')[0]}
     suffix = '' if str(port) == '80' else f':{port}'   # browsers leave the default port out
-    allowed = {f'http://{host}{suffix}' for host in hosts if host}
-    # The node in ops/tailscale, on the default ports.
-    node = config.TAILNET_NODE
-    names = {node}
-    if '.' in machine:
-        names.add(f'{node}.{machine.partition(".")[2]}')
-    allowed |= {f'{scheme}://{name}' for scheme in ('http', 'https') for name in names}
+    allowed = {f'http://{host}{suffix}' for host in _machine_hosts()}
+    allowed |= {f'{scheme}://{name}' for scheme in ('http', 'https') for name in _node_hosts()}
     if is_open():
         # The Vite dev server proxies /api here and passes the page's Origin on.
         allowed |= {'http://127.0.0.1:5180', 'http://localhost:5180'}
     return origin in allowed
 
 
-def authorised(remote_addr: str) -> bool:
+def authorised(remote_addr: str, host) -> bool:
     """The single gate the API asks. Everything else is a stranger."""
-    return is_open() or from_tailnet(remote_addr)
+    return is_open() or (from_tailnet(remote_addr) and own_host(host))

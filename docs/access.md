@@ -26,6 +26,9 @@ them.
 - **Another website can't use your browser to make changes.** Browsers say which site a change came from. The server
   refuses it unless that site is Arbiter itself: `127.0.0.1`, the Tailscale address or name on the server's port, or
   the `arbiter` name from `ops/tailscale`. Scripts and command-line tools don't send this, so they still work.
+- **Another website can't use your browser to read your side either.** A site can point its own name at your computer's
+  Tailscale address. A request for a name that isn't Arbiter's own (the same list) gets the read-only site, so a custom
+  domain or hosts entry you point at it is read only too.
 - **The server enforces it.** The site hides the New, Rank and Add pages and the edit buttons from visitors, and the
   server refuses the requests behind them. A new API route is private until it is added to the public list in
   [`arbiter/api.py`](../arbiter/api.py).

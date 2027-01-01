@@ -116,6 +116,26 @@ def test_another_website_cannot_write_from_a_tailnet_browser(app, monkeypatch):
     assert patch('http://localhost:5180').status_code == 200
 
 
+def test_a_foreign_name_pointed_at_this_machine_is_a_visitor(app, monkeypatch):
+    """Security, 2027-01-01: a hostile site could point its own name at this machine's tailnet
+    address, and a tailnet browser then let its page read my notes and the private routes."""
+    monkeypatch.setattr(config, 'tailscale_ip', lambda: '100.80.0.1')
+    monkeypatch.setattr(config, 'tailnet_name', lambda: 'box.tail0.ts.net')
+    peer = client_from(app, PEER)
+
+    def seen(host):
+        item = peer.get(f'/api/items/{app.config["first_id"]}', headers={'Host': host})
+        private = peer.get('/api/rank/set?type=movie', headers={'Host': host})
+        return 'notes' in item.get_json(), private.status_code
+
+    for host in ('evil.example', 'evil.example:5002', 'arbiter.evil.example',
+                 'box.evil.example:5002', 'localhost.evil.example'):
+        assert seen(host) == (False, 403), host
+    for host in ('100.80.0.1:5002', '127.0.0.1:5002', 'localhost:5002', 'box:5002',
+                 'BOX.tail0.ts.net:5002', 'arbiter', 'arbiter.tail0.ts.net'):
+        assert seen(host) == (True, 200), host
+
+
 def test_a_web_path_never_reaches_the_disk_outside_the_built_app(app, monkeypatch, tmp_path):
     """Security, 2026-12-22: `/C:/...` or `/\\\\host\\share` replaced the base folder, so a visitor
     could test for any file and make Windows offer its password hash to a share they own."""

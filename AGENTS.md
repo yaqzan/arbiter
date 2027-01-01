@@ -88,6 +88,8 @@ Full detail: [`access.md`](.claude/docs/access.md).
   `/api/import/status` and `/api/rank/set` stay private. Strangers never get `notes`.
 - **A write with a foreign `Origin` gets 403** (`auth.own_origin`, a fixed list, never the
   `Host` header), and the API sends no CORS headers.
+- **A peer asking for a foreign `Host` is a visitor** (`auth.own_host`, DNS rebinding). `Host`
+  can only take access away, never grant it.
 - **`ARBITER_OPEN=1` is for development only**, read from the real environment and
   never from `.env`. Never set it in server.ps1: loopback is where the tunnel lands.
 - The frontend hides edit controls unless `/api/health` says `authed: true`. No
